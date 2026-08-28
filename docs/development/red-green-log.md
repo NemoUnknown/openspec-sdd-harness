@@ -57,3 +57,17 @@ This log records the focused command and intended failure observed before each p
 - Corrected RED: staged the move, then `./gradlew :sdd-vcs-git:test --tests '*both paths of a renamed file*'` failed because the NUL-delimited rename source path was parsed as a status record.
 - Expected reason: porcelain rename/copy records require consuming the following path separately.
 - GREEN: complete `:sdd-vcs-git:test` succeeded after rename/copy records preserved both paths.
+
+## Java/Spring project discovery
+
+- RED: `./gradlew :sdd-profile-java-spring:test --tests '*discovers declared versions*'`
+- Observed: test compilation failed on missing `JavaSpringProjectExplorer`.
+- Expected reason: deterministic build/source evidence discovery had not been implemented.
+- GREEN: focused discovery test succeeded with build facts, annotation-backed conventions, and an exception-handler reuse candidate.
+
+## Project discovery avoids comment inference
+
+- RED: `./gradlew :sdd-profile-java-spring:test --tests '*does not infer Spring conventions*'`
+- Observed: a Java comment mentioning `@RestController` produced a false controller convention.
+- Expected reason: annotation evidence used unbounded substring matching.
+- GREEN: complete `:sdd-profile-java-spring:test` succeeded after evidence was restricted to annotation lines.
