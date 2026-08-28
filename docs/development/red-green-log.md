@@ -71,3 +71,24 @@ This log records the focused command and intended failure observed before each p
 - Observed: a Java comment mentioning `@RestController` produced a false controller convention.
 - Expected reason: annotation evidence used unbounded substring matching.
 - GREEN: complete `:sdd-profile-java-spring:test` succeeded after evidence was restricted to annotation lines.
+
+## Generic execution manifest export
+
+- RED: `./gradlew :sdd-agent-generic:test --tests '*exports a deterministic manifest*'`
+- Observed: test compilation failed on missing `GenericExecutionExporter`.
+- Expected reason: generic package serialization and export had not been implemented.
+- GREEN: focused export test succeeded with sorted context, manifest fields, task, schema, and literal schema hash.
+
+## Generic context destination containment
+
+- Initial fixture run: returned `IO_FAILURE` as a side effect of filesystem resolution, so it did not prove intentional containment.
+- Corrected RED: asserted the stable message `context path escapes context directory`; the focused traversal test failed on the incidental message.
+- Expected reason: no explicit normalized containment check existed.
+- GREEN: focused destination-containment test succeeded with explicit normalization and cleanup.
+
+## Generic context source containment
+
+- RED: `./gradlew :sdd-agent-generic:test --tests '*source symlink that escapes*'`
+- Observed: exporter followed a source symlink outside the repository and returned `Success`.
+- Expected reason: source real paths were not constrained to the repository root.
+- GREEN: complete `:sdd-agent-generic:test` succeeded after source real-path containment was enforced.

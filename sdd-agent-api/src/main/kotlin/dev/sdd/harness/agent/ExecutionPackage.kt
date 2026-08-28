@@ -10,6 +10,7 @@ import java.time.Instant
 public data class ExecutionPackage(
     val executionId: ExecutionId,
     val changeId: ChangeId,
+    val workflowVersion: String,
     val role: RoleDefinition,
     val task: TaskDefinition,
     val context: List<ContextResource>,
@@ -25,4 +26,3 @@ public data class ContextResource(
     val hash: ArtifactHash,
     val reason: String,
 )
-
