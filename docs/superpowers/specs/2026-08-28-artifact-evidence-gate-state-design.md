@@ -118,7 +118,7 @@ The persisted domain state contains the change and workflow identity, completed 
 
 `GenericSubmissionService` continues to enforce the generic submission boundary. It validates and atomically stores a submitted result, then returns a typed receipt containing the execution ID, content hash, result location, and normalized role status.
 
-The receipt persisted in `submission.json` also fixes `acceptedAt` on the first accepted write. An identical retry reads and returns that original value. If a process stopped after `result.json` was moved but before its receipt was written, an identical retry repairs the missing receipt instead of returning early.
+The receipt persisted in `submission.json` also fixes `acceptedAt` on the first accepted write. The service atomically creates that receipt, including the submitted content hash, before moving the immutable `result.json` into place. It returns success only when both files exist and agree. If a process stops between those writes, an identical retry reads the original receipt and completes the missing result write; different content conflicts with the recorded hash.
 
 It does not evaluate gates, capture repository state, read OpenSpec, choose the next action, or persist workflow state. Identical repeated content remains idempotent; different content for the same completed execution remains a conflict.
 
@@ -202,7 +202,7 @@ Execution identity and structural output failures are submission errors and do n
 
 `SubmissionWorkflow` writes in this order while holding the change lock:
 
-1. raw `result.json` and submission receipt in the execution directory;
+1. submission receipt followed by raw `result.json` in the execution directory, treated as one recoverable submission step;
 2. immutable artifact metadata;
 3. current input capture and gate evaluation;
 4. immutable positive evidence, if satisfied;
