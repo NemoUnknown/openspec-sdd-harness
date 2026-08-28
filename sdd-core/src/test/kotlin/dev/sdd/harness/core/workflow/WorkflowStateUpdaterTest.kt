@@ -15,6 +15,7 @@ import dev.sdd.harness.core.id.WorkflowId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 
 class WorkflowStateUpdaterTest {
     private val updater = WorkflowStateUpdater()
@@ -77,6 +78,28 @@ class WorkflowStateUpdaterTest {
             listOf(ExecutionId("exec-0001"), ExecutionId("exec-0002")),
             updated.attempts.map { it.executionId },
         )
+    }
+
+    @Test
+    fun `starting the same execution with the same fingerprint is idempotent`() {
+        val activeState = updater.executionStarted(initialState, ExecutionId("exec-0001"), fingerprint)
+
+        val updated = updater.executionStarted(activeState, ExecutionId("exec-0001"), fingerprint)
+
+        assertSame(activeState, updated)
+    }
+
+    @Test
+    fun `starting the same execution with a changed fingerprint is rejected`() {
+        val activeState = updater.executionStarted(initialState, ExecutionId("exec-0001"), fingerprint)
+
+        assertFailsWith<IllegalArgumentException> {
+            updater.executionStarted(
+                activeState,
+                ExecutionId("exec-0001"),
+                fingerprint.copy(repositorySnapshotHash = "snapshot-456"),
+            )
+        }
     }
 
     @Test

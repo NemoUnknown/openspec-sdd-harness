@@ -72,20 +72,30 @@ public class WorkflowStateUpdater {
         state: ChangeWorkflowState,
         executionId: ExecutionId,
         fingerprint: ExecutionFingerprint,
-    ): ChangeWorkflowState = state.copy(
-        activeExecutionId = executionId,
-        attempts = state.attempts.map { attempt ->
-            if (attempt.disposition == AttemptDisposition.ACTIVE) {
-                attempt.copy(disposition = AttemptDisposition.SUPERSEDED)
-            } else {
-                attempt
+    ): ChangeWorkflowState {
+        val existingAttempt = state.attempts.firstOrNull { it.executionId == executionId }
+        if (existingAttempt != null) {
+            require(existingAttempt.fingerprint == fingerprint) {
+                "Execution fingerprint conflicts with the existing attempt"
             }
-        } + ExecutionAttempt(
-            executionId = executionId,
-            fingerprint = fingerprint,
-            disposition = AttemptDisposition.ACTIVE,
-        ),
-    )
+            return state
+        }
+
+        return state.copy(
+            activeExecutionId = executionId,
+            attempts = state.attempts.map { attempt ->
+                if (attempt.disposition == AttemptDisposition.ACTIVE) {
+                    attempt.copy(disposition = AttemptDisposition.SUPERSEDED)
+                } else {
+                    attempt
+                }
+            } + ExecutionAttempt(
+                executionId = executionId,
+                fingerprint = fingerprint,
+                disposition = AttemptDisposition.ACTIVE,
+            ),
+        )
+    }
 
     public fun gateEvaluated(
         state: ChangeWorkflowState,
