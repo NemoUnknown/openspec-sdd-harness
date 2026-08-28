@@ -4,12 +4,16 @@ import dev.sdd.harness.core.error.SddResult
 import dev.sdd.harness.core.vcs.RepositoryRevision
 import dev.sdd.harness.testkit.FixtureProject
 import kotlin.io.path.deleteIfExists
+import kotlin.io.path.createTempDirectory
 import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 
 class ProcessGitRevisionSourceTest {
     @Test
@@ -85,7 +89,10 @@ class ProcessGitRevisionSourceTest {
         val revision = success(ProcessGitRevisionSource().capture(fixture.root))
 
         assertEquals(listOf("tracked.txt"), revision.changedPaths)
-        assertTrue(revision.snapshotHash.matches(Regex("[0-9a-f]{64}")))
+        assertEquals(
+            sha256("COMMIT\u0000${fixture.headCommit}\u0000D \u0000tracked.txt\u0000DELETED"),
+            revision.snapshotHash,
+        )
     }
 
     @Test
@@ -112,6 +119,59 @@ class ProcessGitRevisionSourceTest {
         assertEquals(before, after)
     }
 
+    @Test
+    fun `snapshot changes when a path status changes from untracked to staged`() {
+        val fixture = FixtureProject.gitRepository()
+        fixture.root.resolve("new.txt").writeText("same bytes\n")
+        val untracked = success(ProcessGitRevisionSource().capture(fixture.root))
+
+        fixture.stageAll()
+        val staged = success(ProcessGitRevisionSource().capture(fixture.root))
+
+        assertEquals(untracked.changedPaths, staged.changedPaths)
+        assertNotEquals(untracked.snapshotHash, staged.snapshotHash)
+    }
+
+    @Test
+    fun `snapshot hashes symlink target text without following the referent`() {
+        val fixture = FixtureProject.gitRepository()
+        val referent = createTempDirectory("sdd-git-referent").resolve("outside.txt")
+            .also { it.writeText("first referent bytes\n") }
+        val link = fixture.root.resolve("linked.txt")
+        Files.createSymbolicLink(link, referent)
+        val first = success(ProcessGitRevisionSource().capture(fixture.root))
+
+        referent.writeText("second referent bytes\n")
+        val afterReferentChange = success(ProcessGitRevisionSource().capture(fixture.root))
+
+        Files.delete(link)
+        Files.createSymbolicLink(link, Path.of("missing-target"))
+        val dangling = success(ProcessGitRevisionSource().capture(fixture.root))
+
+        assertEquals(first, afterReferentChange)
+        assertEquals(first.changedPaths, dangling.changedPaths)
+        assertNotEquals(first.snapshotHash, dangling.snapshotHash)
+        assertTrue(dangling.snapshotHash.matches(Regex("[0-9a-f]{64}")))
+    }
+
+    @Test
+    fun `snapshot supports dirty paths containing spaces and newlines`() {
+        val fixture = FixtureProject.gitRepository()
+        val path = "new file with space\nand newline.txt"
+        fixture.root.resolve(path).writeText("dirty\n")
+
+        val first = success(ProcessGitRevisionSource().capture(fixture.root))
+        val second = success(ProcessGitRevisionSource().capture(fixture.root))
+
+        assertEquals(listOf(path), first.changedPaths)
+        assertEquals(first.snapshotHash, second.snapshotHash)
+        assertTrue(first.snapshotHash.matches(Regex("[0-9a-f]{64}")))
+    }
+
     private fun success(result: SddResult<RepositoryRevision>): RepositoryRevision =
         (result as SddResult.Success).value
+
+    private fun sha256(content: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(content.toByteArray(StandardCharsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
 }
