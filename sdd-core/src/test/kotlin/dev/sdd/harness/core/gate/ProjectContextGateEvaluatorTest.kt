@@ -79,6 +79,9 @@ class ProjectContextGateEvaluatorTest {
             validInput().copy(
                 roleCompleted = false,
                 repositoryMatches = false,
+                openSpecMatches = false,
+                workflowMatches = false,
+                outputSchemaMatches = false,
                 unresolvedUserIntent = true,
             ),
         )
@@ -89,6 +92,9 @@ class ProjectContextGateEvaluatorTest {
             linkedSetOf(
                 GateBlockReason.ROLE_NOT_COMPLETED,
                 GateBlockReason.STALE_REPOSITORY,
+                GateBlockReason.STALE_OPENSPEC,
+                GateBlockReason.WORKFLOW_VERSION_MISMATCH,
+                GateBlockReason.OUTPUT_SCHEMA_MISMATCH,
                 GateBlockReason.UNRESOLVED_USER_INTENT,
             ),
             result.reasons,
@@ -97,6 +103,9 @@ class ProjectContextGateEvaluatorTest {
             listOf(
                 GateBlockReason.ROLE_NOT_COMPLETED,
                 GateBlockReason.STALE_REPOSITORY,
+                GateBlockReason.STALE_OPENSPEC,
+                GateBlockReason.WORKFLOW_VERSION_MISMATCH,
+                GateBlockReason.OUTPUT_SCHEMA_MISMATCH,
                 GateBlockReason.UNRESOLVED_USER_INTENT,
             ),
             result.reasons.toList(),
