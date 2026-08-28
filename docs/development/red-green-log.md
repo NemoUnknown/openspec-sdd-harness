@@ -129,6 +129,16 @@ This log records the focused command and intended failure observed before each p
 - GREEN (complete): `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false --offline :sdd-core:test` exited `0` with `BUILD SUCCESSFUL in 13s` and `4 actionable tasks: 1 executed, 3 up-to-date`.
 - Execution note: the RED and GREEN Gradle runs used the parent-permitted route because the subagent sandbox denied Gradle's local file-lock coordination socket (`java.net.SocketException: Operation not permitted`).
 
+## Change workflow state transitions
+
+- RED: `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-core:test --tests '*WorkflowStateUpdaterTest*'`
+- Observed: exit `1` at `:sdd-core:compileTestKotlin`; primary error `WorkflowStateUpdaterTest.kt:20:27 Unresolved reference 'WorkflowStateUpdater'`. State DTO production compilation completed first; further unresolved diagnostics cascaded from the missing updater type.
+- Expected reason: focused transition behavior had not been implemented after the DTO contract checkpoint.
+- Initial GREEN attempt: production compilation failed because `ChangeWorkflowState.kt` referenced `StageId` without importing `dev.sdd.harness.core.id.StageId`. This was corrected with that import only.
+- GREEN (focused): the same command exited `0` with `BUILD SUCCESSFUL in 25s` and `4 actionable tasks: all executed`.
+- GREEN (complete): `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-core:test` exited `0` with `BUILD SUCCESSFUL in 11s` and `4 actionable tasks: 1 executed, 3 up-to-date`.
+- Execution note: the RED and GREEN Gradle runs used the parent-permitted route because the subagent sandbox cannot create Gradle's local file-lock coordination socket.
+
 ## CLI next composition
 
 - RED: `./gradlew :sdd-cli:test --tests '*next creates*'`
