@@ -16,7 +16,12 @@ internal data class ExecutionManifestJson(
 )
 
 @Serializable internal data class RoleJson(val id: String, val version: String)
-@Serializable internal data class RevisionJson(val commitId: String, val changedPaths: List<String>)
+@Serializable
+internal data class RevisionJson(
+    val commitId: String,
+    val changedPaths: List<String>,
+    val snapshotHash: String,
+)
 @Serializable internal data class ContextJson(val path: String, val hash: String, val reason: String)
 @Serializable internal data class OutputJson(val schemaId: String, val schemaHash: String)
 @Serializable
@@ -28,4 +33,3 @@ internal data class PermissionsJson(
     val shellMode: String,
     val outputWriteScopes: List<String>,
 )
-

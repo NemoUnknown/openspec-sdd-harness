@@ -58,6 +58,15 @@ This log records the focused command and intended failure observed before each p
 - Expected reason: porcelain rename/copy records require consuming the following path separately.
 - GREEN: complete `:sdd-vcs-git:test` succeeded after rename/copy records preserved both paths.
 
+## Git content-sensitive snapshot
+
+- RED: `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-vcs-git:test --tests '*ProcessGitRevisionSourceTest*' :sdd-agent-generic:test --tests '*GenericExecutionExporterTest*'`
+- Observed: exit `1` after successful compilation. `ProcessGitRevisionSourceTest` ran 8 tests and exactly 6 failed: dirty content (line 58), deterministic lowercase SHA-256 (line 70), staged rename (line 82), staged deletion (line 94), untracked content (line 107), and runtime invariance (line 118). The generic exporter suite compiled and ran without a reported failure.
+- Expected reason: the temporary `snapshotHash` value was empty and Git status paths did not yet produce canonical content-sensitive records.
+- GREEN (focused): the same combined focused command exited `0` with `BUILD SUCCESSFUL in 34s` and `16 actionable tasks: 12 executed, 4 up-to-date`.
+- GREEN (complete): `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-vcs-git:test :sdd-agent-generic:test` exited `0` with `BUILD SUCCESSFUL in 20s` and `16 actionable tasks: 2 executed, 14 up-to-date`.
+- Execution note: the parent ran all Gradle verification because the subagent sandbox cannot create Gradle's local file-lock coordination socket.
+
 ## Java/Spring project discovery
 
 - RED: `./gradlew :sdd-profile-java-spring:test --tests '*discovers declared versions*'`

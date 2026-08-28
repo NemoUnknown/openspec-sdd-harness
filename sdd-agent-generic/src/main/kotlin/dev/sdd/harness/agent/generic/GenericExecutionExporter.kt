@@ -63,7 +63,7 @@ public class GenericExecutionExporter {
         changeId = changeId.value,
         workflowVersion = workflowVersion,
         role = RoleJson(role.id.value, role.version),
-        revision = RevisionJson(revision.commitId, revision.changedPaths.sorted()),
+        revision = RevisionJson(revision.commitId, revision.changedPaths.sorted(), revision.snapshotHash),
         context = context.sortedBy { it.relativePath.joinToString("/") }.map {
             ContextJson(it.relativePath.joinToString("/"), it.hash.value, it.reason)
         },

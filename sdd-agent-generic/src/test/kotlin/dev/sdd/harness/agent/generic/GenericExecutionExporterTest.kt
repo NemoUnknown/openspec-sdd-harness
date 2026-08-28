@@ -46,6 +46,10 @@ class GenericExecutionExporterTest {
         assertEquals("payment-limit", manifest.getValue("changeId").jsonPrimitive.content)
         assertEquals("1", manifest.getValue("workflowVersion").jsonPrimitive.content)
         assertEquals("abc123", manifest.getValue("revision").jsonObject.getValue("commitId").jsonPrimitive.content)
+        assertEquals(
+            "4af7f8e1a172b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c",
+            manifest.getValue("revision").jsonObject.getValue("snapshotHash").jsonPrimitive.content,
+        )
         assertEquals("2026-08-28T10:15:30Z", manifest.getValue("createdAt").jsonPrimitive.content)
         assertEquals(
             listOf("docs/alpha.txt", "src/beta.txt"),
@@ -121,7 +125,11 @@ class GenericExecutionExporterTest {
         ),
         outputContract = OutputContract("project-context-v1", "{\"type\":\"object\"}\n"),
         permissions = permissions,
-        revision = RepositoryRevision("abc123", listOf("uncommitted.txt")),
+        revision = RepositoryRevision(
+            commitId = "abc123",
+            changedPaths = listOf("uncommitted.txt"),
+            snapshotHash = "4af7f8e1a172b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c",
+        ),
         createdAt = Instant.parse("2026-08-28T10:15:30Z"),
     )
 
