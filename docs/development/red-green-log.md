@@ -92,3 +92,30 @@ This log records the focused command and intended failure observed before each p
 - Observed: exporter followed a source symlink outside the repository and returned `Success`.
 - Expected reason: source real paths were not constrained to the repository root.
 - GREEN: complete `:sdd-agent-generic:test` succeeded after source real-path containment was enforced.
+
+## Generic submission acceptance
+
+- RED: `./gradlew :sdd-agent-generic:test --tests '*accepts and stores*'`
+- Observed: test compilation failed on missing `GenericSubmissionService`.
+- Expected reason: role-result parsing and persistence had not been implemented.
+- GREEN: focused valid-submission test succeeded with exact-byte persistence and literal result hash.
+
+## Generic submission execution binding
+
+- RED: `./gradlew :sdd-agent-generic:test --tests '*different execution*'`
+- Observed: a result containing `exec-0002` was accepted for `exec-0001`.
+- Expected reason: submitted and expected execution IDs were not compared.
+- GREEN: focused mismatch test succeeded with `EXECUTION_ID_MISMATCH`.
+
+## Generic submission idempotency
+
+- RED: `./gradlew :sdd-agent-generic:test --tests '*identical resubmission*'`
+- Observed: identical resubmission failed on the existing result file; conflicting content did not produce the required completion code.
+- Expected reason: accepted result hashes were not compared before persistence.
+- GREEN: complete generic suite accepted identical bytes idempotently and rejected different bytes with `EXECUTION_ALREADY_COMPLETED`.
+
+## Generic submission status validation
+
+- RED: `./gradlew :sdd-agent-generic:test --tests '*unsupported role result status*'`
+- Observed: status `DONE` was accepted as a valid role result.
+- Expected reason: the structured result status was parsed but not checked against the shared role contract.
