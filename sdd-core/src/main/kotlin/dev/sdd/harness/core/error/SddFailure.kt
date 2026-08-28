@@ -9,6 +9,9 @@ public enum class FailureCode {
     ROLE_OUTPUT_INVALID,
     AGENT_CAPABILITY_MISMATCH,
     IO_FAILURE,
+    INVALID_IDENTIFIER,
+    RUNTIME_DATA_INVALID,
+    RUNTIME_CONFLICT,
 }
 
 public data class SddFailure(
@@ -20,4 +23,3 @@ public sealed interface SddResult<out T> {
     public data class Success<T>(val value: T) : SddResult<T>
     public data class Failure(val failure: SddFailure) : SddResult<Nothing>
 }
-

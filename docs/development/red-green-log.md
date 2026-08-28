@@ -120,6 +120,15 @@ This log records the focused command and intended failure observed before each p
 - Observed: status `DONE` was accepted as a valid role result.
 - Expected reason: the structured result status was parsed but not checked against the shared role contract.
 
+## Project-context gate evaluation
+
+- RED: `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false --offline :sdd-core:test --tests '*ProjectContextGateEvaluatorTest*'`
+- Observed: exit `1` at `:sdd-core:compileTestKotlin`: `ProjectContextGateEvaluatorTest.kt:10:29 Unresolved reference 'ProjectContextGateEvaluator'`.
+- Expected reason: the evaluator behavior had not been implemented; identifier, failure, evidence, and gate DTO contracts otherwise compiled first.
+- GREEN (focused): the same command exited `0` with `BUILD SUCCESSFUL in 23s` and `4 actionable tasks: 2 executed, 2 up-to-date`.
+- GREEN (complete): `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false --offline :sdd-core:test` exited `0` with `BUILD SUCCESSFUL in 13s` and `4 actionable tasks: 1 executed, 3 up-to-date`.
+- Execution note: the RED and GREEN Gradle runs used the parent-permitted route because the subagent sandbox denied Gradle's local file-lock coordination socket (`java.net.SocketException: Operation not permitted`).
+
 ## CLI next composition
 
 - RED: `./gradlew :sdd-cli:test --tests '*next creates*'`
