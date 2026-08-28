@@ -119,3 +119,16 @@ This log records the focused command and intended failure observed before each p
 - RED: `./gradlew :sdd-agent-generic:test --tests '*unsupported role result status*'`
 - Observed: status `DONE` was accepted as a valid role result.
 - Expected reason: the structured result status was parsed but not checked against the shared role contract.
+
+## CLI next composition
+
+- RED: `./gradlew :sdd-cli:test --tests '*next creates*'`
+- Observed: test compilation failed on missing `SddCli`, `NextCommand`, and `SubmitCommand`.
+- Expected reason: the command boundary had not been implemented.
+- GREEN: focused `next` acceptance test succeeded with a generic project-explorer package.
+
+## CLI submit composition
+
+- RED: `./gradlew :sdd-cli:test --tests '*submit accepts*'`
+- Observed: production `SubmitCommand` was intentionally removed; compilation failed on the missing route.
+- Expected reason: submit composition was reintroduced only after its own acceptance contract.

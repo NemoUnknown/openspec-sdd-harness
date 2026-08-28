@@ -11,9 +11,9 @@ dependencies {
     implementation(project(":sdd-profile-api"))
     implementation(project(":sdd-profile-java-spring"))
     implementation(libs.kotlinx.serialization.json)
+    testImplementation(project(":sdd-testkit"))
 }
 
 application {
     mainClass = "dev.sdd.harness.cli.MainKt"
 }
-
