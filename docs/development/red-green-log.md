@@ -132,3 +132,4 @@ This log records the focused command and intended failure observed before each p
 - RED: `./gradlew :sdd-cli:test --tests '*submit accepts*'`
 - Observed: production `SubmitCommand` was intentionally removed; compilation failed on the missing route.
 - Expected reason: submit composition was reintroduced only after its own acceptance contract.
+- GREEN: complete `:sdd-cli:test` succeeded for both `next` and `submit` acceptance paths.
