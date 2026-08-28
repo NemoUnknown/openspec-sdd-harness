@@ -3,6 +3,7 @@ package dev.sdd.harness.agent
 import dev.sdd.harness.core.id.ArtifactHash
 import dev.sdd.harness.core.id.ChangeId
 import dev.sdd.harness.core.id.ExecutionId
+import dev.sdd.harness.core.vcs.RepositoryRevision
 import java.nio.file.Path
 import java.time.Instant
 
@@ -23,10 +24,5 @@ public data class ContextResource(
     val relativePath: Path,
     val hash: ArtifactHash,
     val reason: String,
-)
-
-public data class RepositoryRevision(
-    val commitId: String,
-    val changedPaths: List<String>,
 )
 

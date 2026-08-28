@@ -43,3 +43,17 @@ This log records the focused command and intended failure observed before each p
 - Observed: loader followed a change-directory symlink outside `openspec/changes` and returned `Success`.
 - Expected reason: physical containment after symlink resolution was not enforced.
 - GREEN: complete `:sdd-openspec:test` succeeded after real-path containment was enforced.
+
+## Git revision evidence
+
+- RED: `./gradlew :sdd-vcs-git:test --tests '*captures commit and changed paths*'`
+- Observed: test compilation failed on missing `ProcessGitRevisionSource`.
+- Expected reason: Git revision capture had not been implemented.
+- GREEN: focused real-repository test succeeded with commit ID and sorted modified/untracked paths.
+
+## Git rename evidence
+
+- Initial fixture run: passed because an unstaged move appeared as delete plus untracked entries and did not exercise rename records.
+- Corrected RED: staged the move, then `./gradlew :sdd-vcs-git:test --tests '*both paths of a renamed file*'` failed because the NUL-delimited rename source path was parsed as a status record.
+- Expected reason: porcelain rename/copy records require consuming the following path separately.
+- GREEN: complete `:sdd-vcs-git:test` succeeded after rename/copy records preserved both paths.
