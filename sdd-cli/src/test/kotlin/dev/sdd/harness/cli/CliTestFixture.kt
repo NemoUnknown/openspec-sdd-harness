@@ -5,6 +5,7 @@ import dev.sdd.harness.agent.generic.GenericExecutionExporter
 import dev.sdd.harness.agent.generic.GenericExecutionReader
 import dev.sdd.harness.agent.generic.GenericSubmissionService
 import dev.sdd.harness.cli.application.NextWorkflow
+import dev.sdd.harness.cli.application.StatusQuery
 import dev.sdd.harness.cli.application.SubmissionWorkflow
 import dev.sdd.harness.cli.runtime.ChangeLock
 import dev.sdd.harness.cli.runtime.FileRuntimeStore
@@ -72,6 +73,7 @@ internal class CliTestFixture private constructor(
                 changeLock,
             ),
         ),
+        StatusCommand(StatusQuery(changeSource, store)),
     )
 
     init {

@@ -241,3 +241,13 @@ This log records the focused command and intended failure observed before each p
 - GREEN (focused): the focused acceptance command exited `0` with `BUILD SUCCESSFUL in 45s` and `20 actionable tasks: 4 executed, 16 up-to-date`.
 - GREEN (CLI complete): parent-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-cli:test` exited `0` with `BUILD SUCCESSFUL in 29s` and `20 actionable tasks: 1 executed, 19 up-to-date`.
 - GREEN (dependent modules): parent-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-core:test :sdd-agent-generic:test :sdd-openspec:test :sdd-vcs-git:test` exited `0` with `BUILD SUCCESSFUL in 10s`; all 22 actionable tasks were up-to-date.
+
+## Read-only CLI status
+
+- Initial RED attempt was invalid: parent-performed focused tests exited `1` at `:sdd-cli:compileTestKotlin` because the runtime snapshot helper called Kotlin collection operations directly on a Java stream. No production behavior was exercised, so this was not accepted as RED.
+- RED (focused): parent-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-cli:test --tests '*StatusCommandAcceptanceTest*' --tests '*SddCliAcceptanceTest*'` exited `1` with `BUILD FAILED in 34s` and `20 actionable tasks: 2 executed, 18 up-to-date`.
+- Observed: production and test compilation succeeded; 9 tests ran and 7 failed. Missing/excess status arguments still rendered the old usage, and every status route fell through that usage path instead of reporting initial, active, blocked, satisfied, invalid-ID, or missing-change behavior.
+- Expected reason: the read model contract existed, but `StatusQuery`, `StatusCommand`, and CLI composition had not been implemented.
+- GREEN (focused): the same parent-performed command exited `0` with `BUILD SUCCESSFUL in 38s` and `20 actionable tasks: 4 executed, 16 up-to-date`.
+- GREEN (CLI complete): parent-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-cli:test` exited `0` with `BUILD SUCCESSFUL in 36s` and `20 actionable tasks: 1 executed, 19 up-to-date`.
+- Execution note: all RED/GREEN Gradle runs used the parent-permitted route because the implementer was instructed not to run Gradle.

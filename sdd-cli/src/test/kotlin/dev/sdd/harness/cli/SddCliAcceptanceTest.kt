@@ -8,6 +8,21 @@ import kotlin.test.assertTrue
 
 class SddCliAcceptanceTest {
     @Test
+    fun `status requires exactly one change argument`() {
+        val fixture = CliTestFixture.create()
+        val usage = "Usage: sdd next <change-id> | sdd submit <execution-id> <result-file> | sdd status <change-id>\n"
+
+        listOf(
+            fixture.run("status"),
+            fixture.run("status", fixture.changeId.value, "extra"),
+        ).forEach { result ->
+            assertEquals(2, result.exitCode)
+            assertEquals("", result.output)
+            assertEquals(usage, result.error)
+        }
+    }
+
+    @Test
     fun `next creates a generic project explorer execution`() {
         val fixture = CliTestFixture.create()
 
