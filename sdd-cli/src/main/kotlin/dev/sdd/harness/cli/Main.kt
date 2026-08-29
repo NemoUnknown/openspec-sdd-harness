@@ -5,6 +5,7 @@ import dev.sdd.harness.agent.generic.GenericExecutionExporter
 import dev.sdd.harness.agent.generic.GenericExecutionReader
 import dev.sdd.harness.agent.generic.GenericSubmissionService
 import dev.sdd.harness.cli.application.NextWorkflow
+import dev.sdd.harness.cli.application.SubmissionWorkflow
 import dev.sdd.harness.cli.runtime.ChangeLock
 import dev.sdd.harness.cli.runtime.FileRuntimeStore
 import dev.sdd.harness.core.id.ExecutionId
@@ -15,20 +16,34 @@ import java.time.Clock
 import java.util.UUID
 
 public fun main(arguments: Array<String>) {
+    val changeSource = FileOpenSpecChangeSource()
+    val revisionSource = ProcessGitRevisionSource()
+    val reader = GenericExecutionReader()
+    val store = FileRuntimeStore()
+    val changeLock = ChangeLock()
     val cli = SddCli(
         NextCommand(
             NextWorkflow(
-                FileOpenSpecChangeSource(),
-                ProcessGitRevisionSource(),
+                changeSource,
+                revisionSource,
                 GenericExecutionExporter(),
-                GenericExecutionReader(),
-                FileRuntimeStore(),
-                ChangeLock(),
+                reader,
+                store,
+                changeLock,
                 ExecutionIdSource { ExecutionId("exec-${UUID.randomUUID()}") },
                 Clock.systemUTC(),
             ),
         ),
-        SubmitCommand(GenericSubmissionService()),
+        SubmitCommand(
+            SubmissionWorkflow(
+                reader,
+                GenericSubmissionService(),
+                changeSource,
+                revisionSource,
+                store,
+                changeLock,
+            ),
+        ),
     )
     kotlin.system.exitProcess(cli.run(arguments.toList(), Path.of(".").toAbsolutePath().normalize(), System.out, System.err))
 }

@@ -5,6 +5,7 @@ import dev.sdd.harness.agent.generic.GenericExecutionExporter
 import dev.sdd.harness.agent.generic.GenericExecutionReader
 import dev.sdd.harness.agent.generic.GenericSubmissionService
 import dev.sdd.harness.cli.application.NextWorkflow
+import dev.sdd.harness.cli.application.SubmissionWorkflow
 import dev.sdd.harness.cli.runtime.ChangeLock
 import dev.sdd.harness.cli.runtime.FileRuntimeStore
 import dev.sdd.harness.core.error.SddResult
@@ -32,6 +33,7 @@ internal data class CliRun(
 
 internal class CliTestFixture private constructor(
     val project: FixtureProject,
+    private val injectedExecutionId: ExecutionId?,
 ) {
     val root = project.root
     val changeId = ChangeId("sample-change")
@@ -39,20 +41,37 @@ internal class CliTestFixture private constructor(
     val store = FileRuntimeStore()
 
     private var nextExecutionNumber = 1
+    private val changeSource = FileOpenSpecChangeSource()
+    private val revisionSource = ProcessGitRevisionSource()
+    private val reader = GenericExecutionReader()
+    private val changeLock = ChangeLock()
+    private val clock = Clock.fixed(Instant.parse("2026-08-28T10:15:30Z"), ZoneOffset.UTC)
     private val cli = SddCli(
         NextCommand(
             NextWorkflow(
-                FileOpenSpecChangeSource(),
-                ProcessGitRevisionSource(),
+                changeSource,
+                revisionSource,
                 GenericExecutionExporter(),
-                GenericExecutionReader(),
+                reader,
                 store,
-                ChangeLock(),
-                ExecutionIdSource { ExecutionId("exec-${nextExecutionNumber++.toString().padStart(4, '0')}") },
-                Clock.fixed(Instant.parse("2026-08-28T10:15:30Z"), ZoneOffset.UTC),
+                changeLock,
+                ExecutionIdSource {
+                    injectedExecutionId
+                        ?: ExecutionId("exec-${nextExecutionNumber++.toString().padStart(4, '0')}")
+                },
+                clock,
             ),
         ),
-        SubmitCommand(GenericSubmissionService()),
+        SubmitCommand(
+            SubmissionWorkflow(
+                reader,
+                GenericSubmissionService(clock),
+                changeSource,
+                revisionSource,
+                store,
+                changeLock,
+            ),
+        ),
     )
 
     init {
@@ -73,6 +92,7 @@ internal class CliTestFixture private constructor(
     }
 
     companion object {
-        fun create(): CliTestFixture = CliTestFixture(FixtureProject.gitRepository())
+        fun create(executionId: ExecutionId? = null): CliTestFixture =
+            CliTestFixture(FixtureProject.gitRepository(), executionId)
     }
 }
