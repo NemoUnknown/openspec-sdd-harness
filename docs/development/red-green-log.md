@@ -175,3 +175,11 @@ This log records the focused command and intended failure observed before each p
 - Observed: production `SubmitCommand` was intentionally removed; compilation failed on the missing route.
 - Expected reason: submit composition was reintroduced only after its own acceptance contract.
 - GREEN: complete `:sdd-cli:test` succeeded for both `next` and `submit` acceptance paths.
+
+## CLI runtime metadata and change locking
+
+- RED (focused FileRuntimeStore/ChangeLock): parent-performed run exited `1` after successful compilation; 10 tests ran and 4 storage tests failed (state round-trip/version, immutable artifact/evidence idempotency/conflict, absent state read-only, and unsafe identifiers). The lock tests did not fail in this initial checkpoint.
+- First GREEN attempt: two failures reported missing generated serializers for `StateEnvelopeJson` and `ArtifactJson`; a different-change lock test also failed because concurrent `.sdd/runtime/locks` initialization returned `IO_FAILURE` to the directory-creation loser.
+- Root causes and fixes: `sdd-cli` lacked the repository's existing Kotlin serialization compiler plugin, so its required DTO serializers were not generated; its check-then-create directory initialization did not tolerate `FileAlreadyExistsException` from a concurrent winner. Applied that existing plugin and revalidated the winner-created directory after tolerating the race.
+- GREEN (focused): parent-performed runtime store/lock suite exited `0` with `BUILD SUCCESSFUL in 51s` and `20 actionable tasks: 4 executed, 16 up-to-date`.
+- GREEN (complete): parent-performed `:sdd-cli:test` exited `0` with `BUILD SUCCESSFUL in 19s` and `20 actionable tasks: 1 executed, 19 up-to-date`.

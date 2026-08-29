@@ -1,0 +1,178 @@
+package dev.sdd.harness.cli.runtime
+
+import dev.sdd.harness.core.artifact.Artifact
+import dev.sdd.harness.core.error.FailureCode
+import dev.sdd.harness.core.error.SddResult
+import dev.sdd.harness.core.evidence.Evidence
+import dev.sdd.harness.core.evidence.EvidenceBinding
+import dev.sdd.harness.core.evidence.EvidenceInput
+import dev.sdd.harness.core.gate.GateBlockReason
+import dev.sdd.harness.core.gate.GateDecision
+import dev.sdd.harness.core.gate.GateEvaluation
+import dev.sdd.harness.core.id.ArtifactHash
+import dev.sdd.harness.core.id.ArtifactId
+import dev.sdd.harness.core.id.ArtifactType
+import dev.sdd.harness.core.id.ChangeId
+import dev.sdd.harness.core.id.EvidenceId
+import dev.sdd.harness.core.id.ExecutionId
+import dev.sdd.harness.core.id.GateId
+import dev.sdd.harness.core.id.RoleId
+import dev.sdd.harness.core.id.StageId
+import dev.sdd.harness.core.id.WorkflowId
+import dev.sdd.harness.core.workflow.AttemptDisposition
+import dev.sdd.harness.core.workflow.ChangeWorkflowState
+import dev.sdd.harness.core.workflow.CompletedAction
+import dev.sdd.harness.core.workflow.ExecutionAttempt
+import dev.sdd.harness.core.workflow.ExecutionFingerprint
+import dev.sdd.harness.core.workflow.WorkflowState
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Instant
+import kotlin.io.path.createDirectories
+import kotlin.io.path.createTempDirectory
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class FileRuntimeStoreTest {
+    private val store = FileRuntimeStore()
+
+    @Test
+    fun `round trips active and blocked attempts with version one`() {
+        val root = createTempDirectory("sdd-runtime-state")
+        val state = state(root)
+
+        assertSuccess(store.saveState(root, state))
+        val loaded = assertSuccess(store.loadState(root, state.changeId))
+
+        assertEquals(state, loaded)
+        assertTrue(root.resolve(".sdd/runtime/state/change-0001.json").readText().contains("\"formatVersion\": 1"))
+    }
+
+    @Test
+    fun `rejects unknown state version without changing bytes`() {
+        val root = createTempDirectory("sdd-runtime-version")
+        val stateFile = root.resolve(".sdd/runtime/state/change-0001.json").also { it.parent.createDirectories() }
+        val original = "{\"formatVersion\":2,\"state\":{}}\n"
+        stateFile.writeText(original)
+
+        val result = store.loadState(root, ChangeId("change-0001"))
+
+        assertFailure(FailureCode.RUNTIME_DATA_INVALID, result)
+        assertEquals(original, stateFile.readText())
+    }
+
+    @Test
+    fun `rejects malformed state without changing bytes`() {
+        val root = createTempDirectory("sdd-runtime-malformed")
+        val stateFile = root.resolve(".sdd/runtime/state/change-0001.json").also { it.parent.createDirectories() }
+        val original = "{not-json}\n"
+        stateFile.writeText(original)
+
+        val result = store.loadState(root, ChangeId("change-0001"))
+
+        assertFailure(FailureCode.RUNTIME_DATA_INVALID, result)
+        assertEquals(original, stateFile.readText())
+    }
+
+    @Test
+    fun `saves identical artifact and evidence idempotently but rejects conflicts`() {
+        val root = createTempDirectory("sdd-runtime-immutable")
+        val artifact = artifact(root)
+        val evidence = evidence()
+
+        assertSuccess(store.saveArtifact(root, artifact))
+        assertSuccess(store.saveArtifact(root, artifact))
+        assertFailure(FailureCode.RUNTIME_CONFLICT, store.saveArtifact(root, artifact.copy(hash = ArtifactHash("other"))))
+        assertSuccess(store.saveEvidence(root, evidence))
+        assertSuccess(store.saveEvidence(root, evidence))
+        assertFailure(FailureCode.RUNTIME_CONFLICT, store.saveEvidence(root, evidence.copy(artifactHash = ArtifactHash("other"))))
+    }
+
+    @Test
+    fun `rejects artifact location outside repository without writing`() {
+        val root = createTempDirectory("sdd-runtime-artifact-location")
+        val outside = createTempDirectory("sdd-runtime-outside").resolve("result.json")
+
+        val result = store.saveArtifact(root, artifact(outside))
+
+        assertFailure(FailureCode.RUNTIME_DATA_INVALID, result)
+        assertFalse(Files.exists(root.resolve(".sdd/runtime/artifacts/artifact-0001.json")))
+    }
+
+    @Test
+    fun `rejects unsafe identifiers before resolving runtime paths`() {
+        val root = createTempDirectory("sdd-runtime-unsafe-id")
+
+        assertFailure(FailureCode.INVALID_IDENTIFIER, store.loadState(root, ChangeId("../outside")))
+        assertFailure(FailureCode.INVALID_IDENTIFIER, store.saveArtifact(root, artifact(root).copy(id = ArtifactId("../outside"))))
+        assertFailure(FailureCode.INVALID_IDENTIFIER, store.saveEvidence(root, evidence().copy(id = EvidenceId("../outside"))))
+        assertFalse(Files.exists(root.resolve(".sdd")))
+    }
+
+    @Test
+    fun `rejects symlinked runtime directories without escaping`() {
+        val root = createTempDirectory("sdd-runtime-symlink")
+        val outside = createTempDirectory("sdd-runtime-symlink-outside")
+        val runtime = root.resolve(".sdd/runtime").also { it.createDirectories() }
+        Files.createSymbolicLink(runtime.resolve("artifacts"), outside)
+        Files.createSymbolicLink(runtime.resolve("evidence"), outside)
+        Files.createSymbolicLink(runtime.resolve("state"), outside)
+
+        assertFailure(FailureCode.RUNTIME_DATA_INVALID, store.saveArtifact(root, artifact(root)))
+        assertFailure(FailureCode.RUNTIME_DATA_INVALID, store.saveEvidence(root, evidence()))
+        assertFailure(FailureCode.RUNTIME_DATA_INVALID, store.saveState(root, state(root)))
+        assertTrue(Files.list(outside).use { !it.findAny().isPresent })
+    }
+
+    @Test
+    fun `loading absent state does not create runtime directories`() {
+        val root = createTempDirectory("sdd-runtime-absent")
+
+        assertEquals(null, assertSuccess(store.loadState(root, ChangeId("change-0001"))))
+        assertFalse(Files.exists(root.resolve(".sdd/runtime")))
+    }
+
+    private fun state(root: Path): ChangeWorkflowState {
+        val blocked = GateEvaluation(
+            GateId("project-context-valid"), GateDecision.BLOCKED, ArtifactId("artifact-0001"), null,
+            setOf(GateBlockReason.STALE_REPOSITORY, GateBlockReason.UNRESOLVED_USER_INTENT),
+        )
+        val fingerprint = ExecutionFingerprint(
+            WorkflowId("workflow-0001"), "1", RoleId("project-explorer"), "1", "schema-0001", "schema-hash",
+            "commit", "snapshot", listOf(EvidenceInput("proposal.md", ArtifactHash("proposal-hash"))),
+        )
+        return ChangeWorkflowState(
+            ChangeId("change-0001"), WorkflowId("workflow-0001"), "1",
+            WorkflowState(setOf(StageId("stage-0001")), setOf(GateId("gate-0001")), setOf(CompletedAction(StageId("stage-0001"), 0))),
+            ExecutionId("exec-active"),
+            listOf(
+                ExecutionAttempt(ExecutionId("exec-blocked"), fingerprint, AttemptDisposition.BLOCKED, ArtifactId("artifact-0001"), blocked),
+                ExecutionAttempt(ExecutionId("exec-active"), fingerprint, AttemptDisposition.ACTIVE),
+            ),
+            blocked,
+        )
+    }
+
+    private fun artifact(root: Path) = Artifact(
+        ArtifactId("artifact-0001"), ArtifactType("project-context"), root.resolve(".sdd/runtime/executions/exec-0001/result.json"),
+        ArtifactHash("artifact-hash"), ExecutionId("exec-0001"), Instant.parse("2026-08-28T12:00:00Z"),
+    )
+
+    private fun evidence() = Evidence(
+        EvidenceId("evidence-0001"), GateId("project-context-valid"), ArtifactId("artifact-0001"), ArtifactHash("artifact-hash"),
+        ExecutionId("exec-0001"), EvidenceBinding(
+            WorkflowId("workflow-0001"), "1", "schema-0001", "schema-hash", "commit", "snapshot",
+            listOf(EvidenceInput("proposal.md", ArtifactHash("proposal-hash"))),
+        ), Instant.parse("2026-08-28T12:00:00Z"),
+    )
+
+    private fun <T> assertSuccess(result: SddResult<T>): T = (result as SddResult.Success).value
+
+    private fun assertFailure(expected: FailureCode, result: SddResult<*>) {
+        assertEquals(expected, (result as SddResult.Failure).failure.code)
+    }
+}

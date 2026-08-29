@@ -1,0 +1,82 @@
+package dev.sdd.harness.cli.runtime
+
+import dev.sdd.harness.core.error.SddResult
+import dev.sdd.harness.core.id.ChangeId
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.io.path.createTempDirectory
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class ChangeLockTest {
+    @Test
+    fun `serializes same change within one JVM`() {
+        val root = createTempDirectory("sdd-change-lock-same")
+        val lock = ChangeLock()
+        val entered = CountDownLatch(1)
+        val secondAttempting = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val maxConcurrency = AtomicInteger()
+        val current = AtomicInteger()
+        val executor = Executors.newFixedThreadPool(2)
+
+        try {
+            val first = executor.submit {
+                lock.withLock(root, ChangeId("change-0001")) {
+                    val now = current.incrementAndGet()
+                    maxConcurrency.updateAndGet { maxOf(it, now) }
+                    entered.countDown()
+                    assertTrue(secondAttempting.await(5, TimeUnit.SECONDS))
+                    assertTrue(release.await(5, TimeUnit.SECONDS))
+                    current.decrementAndGet()
+                    SddResult.Success(Unit)
+                }
+            }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            val second = executor.submit {
+                secondAttempting.countDown()
+                lock.withLock(root, ChangeId("change-0001")) {
+                    val now = current.incrementAndGet()
+                    maxConcurrency.updateAndGet { maxOf(it, now) }
+                    current.decrementAndGet()
+                    SddResult.Success(Unit)
+                }
+            }
+            release.countDown()
+            first.get(5, TimeUnit.SECONDS)
+            second.get(5, TimeUnit.SECONDS)
+            assertEquals(1, maxConcurrency.get())
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `allows different changes to enter concurrently`() {
+        val root = createTempDirectory("sdd-change-lock-different")
+        val lock = ChangeLock()
+        val bothEntered = CountDownLatch(2)
+        val release = CountDownLatch(1)
+        val executor = Executors.newFixedThreadPool(2)
+
+        try {
+            val futures = listOf("change-0001", "change-0002").map { change ->
+                executor.submit {
+                    lock.withLock(root, ChangeId(change)) {
+                        bothEntered.countDown()
+                        assertTrue(release.await(5, TimeUnit.SECONDS))
+                        SddResult.Success(Unit)
+                    }
+                }
+            }
+            assertTrue(bothEntered.await(5, TimeUnit.SECONDS))
+            release.countDown()
+            futures.forEach { it.get(5, TimeUnit.SECONDS) }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+}
