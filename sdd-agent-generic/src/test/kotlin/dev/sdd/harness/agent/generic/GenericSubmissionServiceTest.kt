@@ -10,12 +10,12 @@ import java.time.ZoneOffset
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
-import kotlin.io.path.createTempFile
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 class GenericSubmissionServiceTest {
     @Test
@@ -138,13 +138,15 @@ class GenericSubmissionServiceTest {
 
     @Test
     fun `rejects an invalid execution id before resolving an execution directory`() {
-        val root = createTempFile("sdd-generic-submit-invalid-root").also { it.writeText("not a directory\n") }
-        val submitted = createTempFile("sdd-generic-submit-input").also { it.writeText(validResult) }
+        val parent = createTempDirectory("sdd-generic-submit-invalid-root")
+        val root = parent.resolve("missing-repository")
+        val submitted = parent.resolve("missing-result.json")
 
         val result = GenericSubmissionService().submit(root, ExecutionId("../../outside"), submitted)
 
         assertEquals(FailureCode.INVALID_IDENTIFIER, (result as SddResult.Failure).failure.code)
-        assertEquals("not a directory\n", root.readText())
+        assertFalse(Files.exists(root))
+        assertFalse(Files.exists(submitted))
     }
 
     @Test

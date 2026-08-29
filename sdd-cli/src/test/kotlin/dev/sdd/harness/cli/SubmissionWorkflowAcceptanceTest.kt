@@ -398,6 +398,8 @@ class SubmissionWorkflowAcceptanceTest {
         val fixture = CliTestFixture.create()
         assertEquals(0, fixture.run("next", fixture.changeId.value).exitCode)
         val submitted = writeResult(fixture)
+        val stateFile = fixture.root.resolve(".sdd/runtime/state/${fixture.changeId.value}.json")
+        val stateBefore = stateFile.readBytes()
         val expected = SddResult.Failure(
             SddFailure(FailureCode.IO_FAILURE, "Injected OpenSpec read failure"),
         )
@@ -418,6 +420,7 @@ class SubmissionWorkflowAcceptanceTest {
         assertEquals(expected, result)
         assertEquals(1, recordCount(fixture, "artifacts"))
         assertEquals(0, recordCount(fixture, "evidence"))
+        assertContentEquals(stateBefore, stateFile.readBytes())
         assertEquals(AttemptDisposition.ACTIVE, fixture.state().attempts.single().disposition)
     }
 

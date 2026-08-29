@@ -54,7 +54,7 @@ The built-in workflow is `feature` version `1`, with stage `project-exploration`
 
 A submission is structurally accepted before gate evaluation. Only status `COMPLETED`, matching workflow and output schema, a fresh repository snapshot, an unchanged OpenSpec path/hash set, and an empty `userIntentGaps` list can satisfy the gate. Any valid non-`COMPLETED` status or freshness mismatch persists an artifact and a blocked evaluation but creates no positive evidence and does not complete the action.
 
-Accepted-but-blocked `submit` is command success with exit code `0`. It means the submitted result was durably processed, not that the workflow advanced. `next` reports a stalled domain outcome with exit code `1`; `status` explains the persisted state without taking the mutation lock or changing runtime bytes.
+Accepted-but-blocked `submit` is command success with exit code `0`. It means the submitted result was durably processed, not that the workflow advanced. Because the action remains incomplete, the role is normally `Ready`: the following `next` creates a new attempt and returns exit code `0`. Exit code `1` is reserved for genuine `Blocked` or `NoActionAvailable` decisions. `status` explains the persisted state without taking the mutation lock or changing runtime bytes.
 
 ## Recovery ordering
 
@@ -75,7 +75,7 @@ An identical retry resumes at the first missing durable record, preserves the re
 3. Immutable result artifact: `SubmissionWorkflowAcceptanceTest.fresh completed submission persists artifact evidence and completed workflow state` and `FileRuntimeStoreTest.saves identical artifact and evidence idempotently but rejects conflicts`.
 4. Fresh completed gap-free evidence only: `ProjectContextGateEvaluatorTest` and the status/freshness/gap cases in `SubmissionWorkflowAcceptanceTest`.
 5. Reproducible evidence binding: `SubmissionWorkflowAcceptanceTest.fresh completed submission persists artifact evidence and completed workflow state` asserts literal artifact linkage plus workflow, schema, commit, snapshot, and OpenSpec bindings.
-6. Versioned atomic workflow state: `FileRuntimeStoreTest.round trips active and blocked attempts with version one`, `rejects unknown state version without changing bytes`, and `rejects malformed state without changing bytes`.
+6. Versioned atomic workflow state: `FileRuntimeStoreTest.round trips active and blocked attempts with version one`, `rejects unknown state version without changing bytes`, and `rejects malformed state without changing bytes` protect versioning and non-mutating rejection. Atomic replacement is source-inspected in `FileRuntimeStore.writeReplacing`, which writes a complete temporary sibling and calls `Files.move` with `ATOMIC_MOVE` and `REPLACE_EXISTING`; the current suite does not claim to behaviorally prove the operating-system atomicity guarantee.
 7. State-aware idempotent `next`: `NextWorkflowAcceptanceTest.first next creates one active execution and persists feature state`, `unchanged repeated next reuses active execution without allocating another package`, both changed-input cases, and the completed follow-up in the fresh-submission test.
 8. Blocked submit succeeds without advancement: `SubmissionWorkflowAcceptanceTest.every non completed role status is accepted as artifact but blocks completion` and its stale/gap cases assert exit code `0`, no evidence, and no completed action.
 9. Read-only explanatory status: all projections in `StatusCommandAcceptanceTest` compare complete runtime entry/byte snapshots before and after the command.
