@@ -105,6 +105,18 @@ class GenericExecutionExporterTest {
         assertEquals("Could not export execution: context source escapes repository root", failure.message)
     }
 
+    @Test
+    fun `rejects an invalid execution id before resolving an execution directory`() {
+        val root = createTempDirectory("sdd-generic-export-invalid-id")
+        val source = root.resolve("input.txt").also { it.writeText("alpha\n") }
+        val unsafe = executionPackage(source, source).copy(executionId = ExecutionId("../../outside"))
+
+        val result = GenericExecutionExporter().export(root, unsafe)
+
+        assertEquals(FailureCode.INVALID_IDENTIFIER, (result as SddResult.Failure).failure.code)
+        assertFalse(Files.exists(root.parent.resolve("outside")))
+    }
+
     private fun executionPackage(alpha: Path, beta: Path): ExecutionPackage = ExecutionPackage(
         executionId = ExecutionId("exec-0001"),
         changeId = ChangeId("payment-limit"),

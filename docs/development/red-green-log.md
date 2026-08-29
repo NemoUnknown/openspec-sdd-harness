@@ -2,6 +2,16 @@
 
 This log records the focused command and intended failure observed before each production behavior, followed by its GREEN verification.
 
+## Generic execution reads and recoverable submissions
+
+- RED: `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-agent-generic:test --tests '*GenericExecutionReaderTest*' --tests '*GenericSubmissionServiceTest*'`
+- Observed: parent-performed focused run exited `1` after successful main/test compilation: 13 tests ran and 8 failed. Reader failures were full real export load (`ClassCastException`, line 40), embedded/requested ID mismatch (line 72), invalid ID before resolution (line 81), and symlink escape (line 95). Submission failures were all-status/status-gap/fixed-time (line 43), prewritten-receipt recovery (line 97), different-receipt-bytes/no-result (`ClassCastException`, line 121), and invalid ID before resolution (line 144).
+- Expected reason: manifest read mapping, runtime containment, typed receipt status/time/gap normalization, and receipt-first recovery/conflict behavior had not been implemented.
+- Initial GREEN attempt: the focused suite exposed two path-equality failures while its other 12 tests passed. The expected logical `/var/...` paths differed from returned canonical `/private/var/...` paths because the shared resolver returned a directory derived from `root.toRealPath()`.
+- Correction: the resolver now returns a normalized logical path derived from the caller-supplied root, while retaining real-path checks for the executions root and every existing execution directory.
+- GREEN (focused): parent-performed focused reader/submission suite exited `0` with `BUILD SUCCESSFUL in 27s` and `12 actionable tasks: 3 executed, 9 up-to-date`.
+- GREEN (complete): parent-performed `:sdd-agent-generic:test` exited `0` with `BUILD SUCCESSFUL in 20s` and `12 actionable tasks: 1 executed, 11 up-to-date`.
+
 ## Next workflow action
 
 - RED: `./gradlew :sdd-core:test --tests '*NextActionDeciderTest.selects*'`

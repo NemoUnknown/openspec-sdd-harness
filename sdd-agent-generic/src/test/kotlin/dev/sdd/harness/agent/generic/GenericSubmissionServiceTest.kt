@@ -1,8 +1,13 @@
 package dev.sdd.harness.agent.generic
 
+import dev.sdd.harness.agent.RoleResultStatus
 import dev.sdd.harness.core.error.FailureCode
 import dev.sdd.harness.core.error.SddResult
 import dev.sdd.harness.core.id.ExecutionId
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import java.nio.file.Files
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.readText
@@ -22,6 +27,22 @@ class GenericSubmissionServiceTest {
         assertEquals("7f14d8aa01afc3ee7305adf22554620e16114d20bee6fb64b74e8e2940cfbcee", receipt.resultHash)
         assertEquals(validResult, receipt.resultFile.readText())
         assertEquals(validResult, root.resolve(".sdd/runtime/executions/exec-0001/result.json").readText())
+    }
+
+    @Test
+    fun `preserves status gap count and fixed accepted time for every standard status`() {
+        val acceptedAt = Instant.parse("2026-08-28T12:00:00Z")
+        RoleResultStatus.entries.forEach { status ->
+            val root = executionRoot()
+            val submitted = root.resolve("$status.json").also { it.writeText(result(status, gapCount = 2)) }
+
+            val receipt = (GenericSubmissionService(Clock.fixed(acceptedAt, ZoneOffset.UTC))
+                .submit(root, ExecutionId("exec-0001"), submitted) as SddResult.Success).value
+
+            assertEquals(status, receipt.status)
+            assertEquals(2, receipt.userIntentGapCount)
+            assertEquals(acceptedAt, receipt.acceptedAt)
+        }
     }
 
     @Test
@@ -47,7 +68,7 @@ class GenericSubmissionServiceTest {
         val conflictingFile = root.resolve("conflicting.json").also {
             it.writeText(validResult.replace("COMPLETED", "BLOCKED"))
         }
-        val service = GenericSubmissionService()
+        val service = GenericSubmissionService(Clock.fixed(Instant.parse("2026-08-28T12:01:00Z"), ZoneOffset.UTC))
 
         val first = service.submit(root, ExecutionId("exec-0001"), firstFile)
         val second = service.submit(root, ExecutionId("exec-0001"), secondFile)
@@ -62,6 +83,46 @@ class GenericSubmissionServiceTest {
     }
 
     @Test
+    fun `recovers a missing result from a matching prewritten receipt without changing its acceptance time`() {
+        val root = executionRoot()
+        val submitted = root.resolve("result-input.json").also { it.writeText(validResult) }
+        val receiptTime = Instant.parse("2026-08-28T12:02:00Z")
+        root.resolve(".sdd/runtime/executions/exec-0001/submission.json").writeText(
+            receiptJson("7f14d8aa01afc3ee7305adf22554620e16114d20bee6fb64b74e8e2940cfbcee", receiptTime),
+        )
+
+        val result = GenericSubmissionService(Clock.fixed(Instant.parse("2026-08-28T12:03:00Z"), ZoneOffset.UTC))
+            .submit(root, ExecutionId("exec-0001"), submitted)
+
+        assertEquals(
+            SubmissionReceipt(
+                ExecutionId("exec-0001"),
+                "7f14d8aa01afc3ee7305adf22554620e16114d20bee6fb64b74e8e2940cfbcee",
+                root.resolve(".sdd/runtime/executions/exec-0001/result.json"),
+                RoleResultStatus.COMPLETED,
+                0,
+                receiptTime,
+            ),
+            (result as SddResult.Success).value,
+        )
+        assertEquals(validResult, root.resolve(".sdd/runtime/executions/exec-0001/result.json").readText())
+    }
+
+    @Test
+    fun `rejects different bytes recorded by a receipt without writing a result`() {
+        val root = executionRoot()
+        val submitted = root.resolve("different.json").also { it.writeText(result(RoleResultStatus.BLOCKED, gapCount = 0)) }
+        root.resolve(".sdd/runtime/executions/exec-0001/submission.json").writeText(
+            receiptJson("7f14d8aa01afc3ee7305adf22554620e16114d20bee6fb64b74e8e2940cfbcee", Instant.parse("2026-08-28T12:02:00Z")),
+        )
+
+        val result = GenericSubmissionService().submit(root, ExecutionId("exec-0001"), submitted)
+
+        assertEquals(FailureCode.EXECUTION_ALREADY_COMPLETED, (result as SddResult.Failure).failure.code)
+        assertEquals(false, Files.exists(root.resolve(".sdd/runtime/executions/exec-0001/result.json")))
+    }
+
+    @Test
     fun `rejects an unsupported role result status`() {
         val root = executionRoot()
         val invalid = root.resolve("invalid-status.json").also {
@@ -73,9 +134,34 @@ class GenericSubmissionServiceTest {
         assertEquals(FailureCode.ROLE_OUTPUT_INVALID, (result as SddResult.Failure).failure.code)
     }
 
+    @Test
+    fun `rejects an invalid execution id before resolving an execution directory`() {
+        val root = executionRoot()
+        val submitted = root.resolve("result-input.json").also { it.writeText(validResult) }
+
+        val result = GenericSubmissionService().submit(root, ExecutionId("../../outside"), submitted)
+
+        assertEquals(FailureCode.INVALID_IDENTIFIER, (result as SddResult.Failure).failure.code)
+    }
+
+    @Test
+    fun `classifies an unreadable submitted result as an io failure`() {
+        val root = executionRoot()
+
+        val result = GenericSubmissionService().submit(root, ExecutionId("exec-0001"), root.resolve("missing.json"))
+
+        assertEquals(FailureCode.IO_FAILURE, (result as SddResult.Failure).failure.code)
+    }
+
     private fun executionRoot() = createTempDirectory("sdd-submit").also {
         it.resolve(".sdd/runtime/executions/exec-0001").createDirectories()
     }
 
     private val validResult = """{"executionId":"exec-0001","status":"COMPLETED","project":{"buildSystem":"GRADLE","javaVersion":"21","springBootVersion":"3.5.1"},"dependencies":[],"conventions":[],"analogousImplementations":[],"reuseCandidates":[],"userIntentGaps":[]}"""
+
+    private fun result(status: RoleResultStatus, gapCount: Int): String =
+        """{"executionId":"exec-0001","status":"${status.name}","project":{"buildSystem":"GRADLE"},"dependencies":[],"conventions":[],"analogousImplementations":[],"reuseCandidates":[],"userIntentGaps":[${List(gapCount) { "\"gap\"" }.joinToString(",")}]}"""
+
+    private fun receiptJson(hash: String, acceptedAt: Instant): String =
+        """{"executionId":"exec-0001","resultHash":"$hash","status":"COMPLETED","userIntentGapCount":0,"acceptedAt":"$acceptedAt"}"""
 }

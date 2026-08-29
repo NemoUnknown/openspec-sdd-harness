@@ -24,8 +24,10 @@ public class GenericExecutionExporter {
     }
 
     public fun export(root: Path, executionPackage: ExecutionPackage): SddResult<ExportedExecution> {
-        val executions = root.resolve(".sdd/runtime/executions").createDirectories()
-        val target = executions.resolve(executionPackage.executionId.value)
+        val targetResult = resolveExecutionDirectory(root, executionPackage.executionId, createExecutionsRoot = true)
+        if (targetResult is SddResult.Failure) return targetResult
+        val target = (targetResult as SddResult.Success).value
+        val executions = target.parent
         val temporary = executions.resolve(".${executionPackage.executionId.value}.tmp-${UUID.randomUUID()}")
         return try {
             temporary.createDirectories()
