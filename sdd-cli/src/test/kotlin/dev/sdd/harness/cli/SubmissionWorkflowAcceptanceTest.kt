@@ -226,6 +226,102 @@ class SubmissionWorkflowAcceptanceTest {
     }
 
     @Test
+    fun `superseded execution is rejected before publishing records or mutating current state`() {
+        val fixture = CliTestFixture.create()
+        assertEquals(0, fixture.run("next", fixture.changeId.value).exitCode)
+        fixture.proposal.writeText("# Proposal\n\nChanged input.\n")
+        assertEquals(0, fixture.run("next", fixture.changeId.value).exitCode)
+        fixture.proposal.writeText("# Proposal\n\nExplore the project.\n")
+        val submitted = writeResult(fixture, executionId = ExecutionId("exec-0001"))
+        val stateFile = fixture.root.resolve(".sdd/runtime/state/${fixture.changeId.value}.json")
+        val stateBefore = stateFile.readBytes()
+        val modifiedBefore = stateFile.getLastModifiedTime()
+
+        val result = submit(fixture, submitted, ExecutionId("exec-0001"))
+
+        assertEquals(1, result.exitCode)
+        assertTrue(result.error.startsWith("${FailureCode.RUNTIME_CONFLICT}:"), result.error)
+        assertEquals("", result.output)
+        assertContentEquals(stateBefore, stateFile.readBytes())
+        assertEquals(modifiedBefore, stateFile.getLastModifiedTime())
+        assertEquals(0, recordCount(fixture, "artifacts"))
+        assertEquals(0, recordCount(fixture, "evidence"))
+        assertFalse(fixture.root.resolve(".sdd/runtime/executions/exec-0001/submission.json").exists())
+        assertFalse(fixture.root.resolve(".sdd/runtime/executions/exec-0001/result.json").exists())
+        val state = fixture.state()
+        assertEquals(ExecutionId("exec-0002"), state.activeExecutionId)
+        assertEquals(
+            listOf(AttemptDisposition.SUPERSEDED, AttemptDisposition.ACTIVE),
+            state.attempts.map { it.disposition },
+        )
+    }
+
+    @Test
+    fun `older terminal retry cannot replace the completed latest gate evaluation`() {
+        val fixture = CliTestFixture.create()
+        assertEquals(0, fixture.run("next", fixture.changeId.value).exitCode)
+        val firstSubmitted = writeResult(fixture, RoleResultStatus.BLOCKED, executionId = ExecutionId("exec-0001"))
+        assertEquals(0, submit(fixture, firstSubmitted, ExecutionId("exec-0001")).exitCode)
+        assertEquals(0, fixture.run("next", fixture.changeId.value).exitCode)
+        val secondSubmitted = writeResult(fixture, executionId = ExecutionId("exec-0002"))
+        assertEquals(0, submit(fixture, secondSubmitted, ExecutionId("exec-0002")).exitCode)
+        val stateFile = fixture.root.resolve(".sdd/runtime/state/${fixture.changeId.value}.json")
+        val immutablePaths = listOf(
+            fixture.root.resolve(".sdd/runtime/executions/exec-0001/submission.json"),
+            fixture.root.resolve(".sdd/runtime/executions/exec-0001/result.json"),
+            fixture.root.resolve(".sdd/runtime/artifacts/project-context-exec-0001.json"),
+            fixture.root.resolve(".sdd/runtime/artifacts/project-context-exec-0002.json"),
+            fixture.root.resolve(".sdd/runtime/evidence/project-context-valid-exec-0002.json"),
+        )
+        val snapshots = (listOf(stateFile) + immutablePaths).associateWith {
+            it.readBytes() to it.getLastModifiedTime()
+        }
+
+        val result = submit(fixture, firstSubmitted, ExecutionId("exec-0001"))
+
+        assertEquals(1, result.exitCode)
+        assertTrue(result.error.startsWith("${FailureCode.RUNTIME_CONFLICT}:"), result.error)
+        assertEquals("", result.output)
+        snapshots.forEach { (path, snapshot) ->
+            assertContentEquals(snapshot.first, path.readBytes(), path.toString())
+            assertEquals(snapshot.second, path.getLastModifiedTime(), path.toString())
+        }
+        assertEquals(2, recordCount(fixture, "artifacts"))
+        assertEquals(1, recordCount(fixture, "evidence"))
+        assertFalse(fixture.root.resolve(".sdd/runtime/evidence/project-context-valid-exec-0001.json").exists())
+        val state = fixture.state()
+        assertEquals(GateDecision.SATISFIED, state.latestGateEvaluation?.decision)
+        assertEquals(ExecutionId("exec-0002"), state.attempts.last().executionId)
+        assertEquals(AttemptDisposition.SATISFIED, state.attempts.last().disposition)
+        assertEquals(setOf(CompletedAction(FeatureWorkflow.stageId, 0)), state.decisionState.completedActions)
+    }
+
+    @Test
+    fun `identical retry of the latest terminal attempt remains accepted`() {
+        listOf(RoleResultStatus.BLOCKED, RoleResultStatus.COMPLETED).forEach { status ->
+            val fixture = CliTestFixture.create()
+            assertEquals(0, fixture.run("next", fixture.changeId.value).exitCode)
+            val submitted = writeResult(fixture, status)
+            assertEquals(0, submit(fixture, submitted).exitCode)
+            val stateFile = fixture.root.resolve(".sdd/runtime/state/${fixture.changeId.value}.json")
+            val artifactFile = fixture.root.resolve(".sdd/runtime/artifacts/project-context-exec-0001.json")
+            val stateBefore = stateFile.readBytes()
+            val artifactBefore = artifactFile.readBytes() to artifactFile.getLastModifiedTime()
+
+            val retried = submit(fixture, submitted)
+
+            assertEquals(0, retried.exitCode, "status=$status error=${retried.error}")
+            assertContentEquals(stateBefore, stateFile.readBytes(), "status=$status state")
+            assertContentEquals(artifactBefore.first, artifactFile.readBytes(), "status=$status artifact")
+            assertEquals(artifactBefore.second, artifactFile.getLastModifiedTime(), "status=$status artifact")
+            assertEquals(
+                if (status == RoleResultStatus.COMPLETED) GateDecision.SATISFIED else GateDecision.BLOCKED,
+                fixture.state().latestGateEvaluation?.decision,
+            )
+        }
+    }
+
+    @Test
     fun `derived artifact and evidence identifiers are rejected instead of truncated`() {
         val executionId = ExecutionId("e".repeat(128))
         val fixture = CliTestFixture.create(executionId)

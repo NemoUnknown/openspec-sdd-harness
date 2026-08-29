@@ -24,6 +24,7 @@ import dev.sdd.harness.core.id.EvidenceId
 import dev.sdd.harness.core.id.ExecutionId
 import dev.sdd.harness.core.id.RuntimeIdentifierPolicy
 import dev.sdd.harness.core.workflow.ChangeWorkflowState
+import dev.sdd.harness.core.workflow.AttemptDisposition
 import dev.sdd.harness.core.workflow.ExecutionFingerprint
 import dev.sdd.harness.core.workflow.WorkflowStateUpdater
 import dev.sdd.harness.openspec.ChangeSource
@@ -70,6 +71,30 @@ internal class SubmissionWorkflow(
                     "Execution change ID changed while acquiring its lock",
                 )
             }
+
+            val stateResult = store.loadState(root, record.changeId)
+            if (stateResult is SddResult.Failure) return@withLock stateResult
+            val persistedState = (stateResult as SddResult.Success).value
+            if (persistedState != null &&
+                (persistedState.workflowId != FeatureWorkflow.id ||
+                    persistedState.workflowVersion != FeatureWorkflow.VERSION)
+            ) {
+                return@withLock failure(
+                    FailureCode.RUNTIME_DATA_INVALID,
+                    "Persisted workflow identity is not supported",
+                )
+            }
+            if (persistedState != null && !isEligibleSubmissionTarget(persistedState, executionId)) {
+                return@withLock failure(
+                    FailureCode.RUNTIME_CONFLICT,
+                    "Execution '${executionId.value}' is not the current submission target",
+                )
+            }
+            val state = persistedState ?: ChangeWorkflowState.initial(
+                record.changeId,
+                FeatureWorkflow.id,
+                FeatureWorkflow.VERSION,
+            )
 
             val receiptResult = submissions.submit(root, executionId, resultFile)
             if (receiptResult is SddResult.Failure) return@withLock receiptResult
@@ -119,19 +144,6 @@ internal class SubmissionWorkflow(
                 if (saved is SddResult.Failure) return@withLock saved
             }
 
-            val stateResult = store.loadState(root, record.changeId)
-            if (stateResult is SddResult.Failure) return@withLock stateResult
-            val state = (stateResult as SddResult.Success).value ?: ChangeWorkflowState.initial(
-                record.changeId,
-                FeatureWorkflow.id,
-                FeatureWorkflow.VERSION,
-            )
-            if (state.workflowId != FeatureWorkflow.id || state.workflowVersion != FeatureWorkflow.VERSION) {
-                return@withLock failure(
-                    FailureCode.RUNTIME_DATA_INVALID,
-                    "Persisted workflow identity is not supported",
-                )
-            }
             val fingerprint = fingerprintFrom(record)
             val existingAttempt = state.attempts.firstOrNull { it.executionId == executionId }
             val recoveredState = if (existingAttempt != null && existingAttempt.fingerprint != fingerprint) {
@@ -164,6 +176,18 @@ internal class SubmissionWorkflow(
         repositorySnapshotHash = record.revision.snapshotHash,
         openSpecInputs = record.contextInputs,
     )
+
+    private fun isEligibleSubmissionTarget(state: ChangeWorkflowState, executionId: ExecutionId): Boolean {
+        val attempt = state.attempts.singleOrNull { it.executionId == executionId } ?: return false
+        val activeExecutionId = state.activeExecutionId
+        if (activeExecutionId != null) {
+            return activeExecutionId == executionId && attempt.disposition == AttemptDisposition.ACTIVE
+        }
+        val latestAttempt = state.attempts.lastOrNull() ?: return false
+        return latestAttempt.executionId == executionId &&
+            (attempt.disposition == AttemptDisposition.BLOCKED ||
+                attempt.disposition == AttemptDisposition.SATISFIED)
+    }
 
     private fun evidenceFrom(
         record: GenericExecutionRecord,
