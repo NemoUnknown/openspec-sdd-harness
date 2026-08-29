@@ -109,11 +109,13 @@ class GenericExecutionExporterTest {
     fun `rejects an invalid execution id before resolving an execution directory`() {
         val root = createTempDirectory("sdd-generic-export-invalid-id")
         val source = root.resolve("input.txt").also { it.writeText("alpha\n") }
+        val unusableRepositoryRoot = root.resolve("repository-file").also { it.writeText("not a directory\n") }
         val unsafe = executionPackage(source, source).copy(executionId = ExecutionId("../../outside"))
 
-        val result = GenericExecutionExporter().export(root, unsafe)
+        val result = GenericExecutionExporter().export(unusableRepositoryRoot, unsafe)
 
         assertEquals(FailureCode.INVALID_IDENTIFIER, (result as SddResult.Failure).failure.code)
+        assertEquals("not a directory\n", unusableRepositoryRoot.readText())
         assertFalse(Files.exists(root.parent.resolve("outside")))
     }
 

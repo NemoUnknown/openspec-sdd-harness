@@ -19,7 +19,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
 import kotlin.io.path.createDirectories
+import kotlin.io.path.createTempFile
 import kotlin.io.path.createTempDirectory
+import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -74,11 +76,12 @@ class GenericExecutionReaderTest {
 
     @Test
     fun `rejects an invalid execution id before resolving an execution directory`() {
-        val root = executionRoot()
+        val root = createTempFile("sdd-generic-reader-invalid-root").also { it.writeText("not a directory\n") }
 
         val result = GenericExecutionReader().load(root, ExecutionId("../../outside"))
 
         assertEquals(FailureCode.INVALID_IDENTIFIER, (result as SddResult.Failure).failure.code)
+        assertEquals("not a directory\n", root.readText())
     }
 
     @Test

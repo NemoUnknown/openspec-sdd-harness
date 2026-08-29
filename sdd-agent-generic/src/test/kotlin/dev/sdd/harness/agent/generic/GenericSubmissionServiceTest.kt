@@ -10,6 +10,7 @@ import java.time.ZoneOffset
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
+import kotlin.io.path.createTempFile
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
@@ -137,12 +138,13 @@ class GenericSubmissionServiceTest {
 
     @Test
     fun `rejects an invalid execution id before resolving an execution directory`() {
-        val root = executionRoot()
-        val submitted = root.resolve("result-input.json").also { it.writeText(validResult) }
+        val root = createTempFile("sdd-generic-submit-invalid-root").also { it.writeText("not a directory\n") }
+        val submitted = createTempFile("sdd-generic-submit-input").also { it.writeText(validResult) }
 
         val result = GenericSubmissionService().submit(root, ExecutionId("../../outside"), submitted)
 
         assertEquals(FailureCode.INVALID_IDENTIFIER, (result as SddResult.Failure).failure.code)
+        assertEquals("not a directory\n", root.readText())
     }
 
     @Test

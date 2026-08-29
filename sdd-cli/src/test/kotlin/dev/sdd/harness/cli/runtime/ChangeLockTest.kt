@@ -8,6 +8,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.Collections
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,6 +25,7 @@ class ChangeLockTest {
         val release = CountDownLatch(1)
         val maxConcurrency = AtomicInteger()
         val current = AtomicInteger()
+        val protectedEntries = Collections.synchronizedList(mutableListOf<String>())
         val executor = Executors.newFixedThreadPool(2)
 
         try {
@@ -31,6 +33,7 @@ class ChangeLockTest {
                 lock.withLock(root, ChangeId("change-0001")) {
                     val now = current.incrementAndGet()
                     maxConcurrency.updateAndGet { maxOf(it, now) }
+                    protectedEntries += "first"
                     entered.countDown()
                     assertTrue(secondAttempting.await(5, TimeUnit.SECONDS))
                     assertTrue(release.await(5, TimeUnit.SECONDS))
@@ -39,19 +42,23 @@ class ChangeLockTest {
                 }
             })
             assertTrue(entered.await(5, TimeUnit.SECONDS))
-            val second = executor.submit {
+            val second = executor.submit(Callable<SddResult<Unit>> {
                 secondAttempting.countDown()
                 lock.withLock(root, ChangeId("change-0001")) {
                     val now = current.incrementAndGet()
                     maxConcurrency.updateAndGet { maxOf(it, now) }
+                    protectedEntries += "second"
                     current.decrementAndGet()
                     SddResult.Success(Unit)
                 }
-            }
+            })
             release.countDown()
-            first.get(5, TimeUnit.SECONDS)
-            second.get(5, TimeUnit.SECONDS)
+            val firstResult = first.get(5, TimeUnit.SECONDS)
+            val secondResult = second.get(5, TimeUnit.SECONDS)
+            assertTrue(firstResult is SddResult.Success<*>, "first=$firstResult second=$secondResult")
+            assertTrue(secondResult is SddResult.Success<*>, "first=$firstResult second=$secondResult")
             assertEquals(1, maxConcurrency.get())
+            assertEquals(listOf("first", "second"), protectedEntries)
         } finally {
             executor.shutdownNow()
         }

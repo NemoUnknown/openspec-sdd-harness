@@ -1,13 +1,23 @@
 package dev.sdd.harness.cli
 
 import dev.sdd.harness.agent.RoleResultStatus
+import dev.sdd.harness.agent.generic.GenericExecutionReader
+import dev.sdd.harness.agent.generic.GenericSubmissionService
 import dev.sdd.harness.cli.application.FeatureWorkflow
+import dev.sdd.harness.cli.application.SubmissionWorkflow
+import dev.sdd.harness.cli.runtime.ChangeLock
 import dev.sdd.harness.core.error.FailureCode
+import dev.sdd.harness.core.error.SddFailure
+import dev.sdd.harness.core.error.SddResult
 import dev.sdd.harness.core.gate.GateBlockReason
 import dev.sdd.harness.core.gate.GateDecision
+import dev.sdd.harness.core.id.ChangeId
 import dev.sdd.harness.core.id.ExecutionId
 import dev.sdd.harness.core.workflow.AttemptDisposition
 import dev.sdd.harness.core.workflow.CompletedAction
+import dev.sdd.harness.openspec.ChangeBundle
+import dev.sdd.harness.openspec.ChangeSource
+import dev.sdd.harness.vcs.ProcessGitRevisionSource
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -68,6 +78,7 @@ class SubmissionWorkflowAcceptanceTest {
         val evidence = runtimeJson(fixture, "evidence/project-context-valid-exec-0001.json")
         assertEquals("project-context-valid-exec-0001", evidence.getValue("id").jsonPrimitive.content)
         assertEquals("project-context-valid", evidence.getValue("gateId").jsonPrimitive.content)
+        assertEquals("project-context-exec-0001", evidence.getValue("artifactId").jsonPrimitive.content)
         assertEquals(expectedResultHash, evidence.getValue("artifactHash").jsonPrimitive.content)
         assertEquals("exec-0001", evidence.getValue("executionId").jsonPrimitive.content)
         val receipt = runtimeJson(fixture, "executions/exec-0001/submission.json")
@@ -80,6 +91,7 @@ class SubmissionWorkflowAcceptanceTest {
         assertEquals(output.getValue("schemaId").jsonPrimitive.content, binding.getValue("outputSchemaId").jsonPrimitive.content)
         assertEquals(output.getValue("schemaHash").jsonPrimitive.content, binding.getValue("outputSchemaHash").jsonPrimitive.content)
         val revision = manifest.getValue("revision").jsonObject
+        assertEquals(fixture.project.headCommit, binding.getValue("repositoryCommitId").jsonPrimitive.content)
         assertEquals(revision.getValue("snapshotHash").jsonPrimitive.content, binding.getValue("repositorySnapshotHash").jsonPrimitive.content)
         assertEquals(
             listOf(
@@ -379,6 +391,34 @@ class SubmissionWorkflowAcceptanceTest {
         assertFalse(result.output.contains("Gate "))
         assertEquals(1, recordCount(fixture, "artifacts"))
         assertEquals(0, recordCount(fixture, "evidence"))
+    }
+
+    @Test
+    fun `non missing OpenSpec failure propagates without gate evidence or state advancement`() {
+        val fixture = CliTestFixture.create()
+        assertEquals(0, fixture.run("next", fixture.changeId.value).exitCode)
+        val submitted = writeResult(fixture)
+        val expected = SddResult.Failure(
+            SddFailure(FailureCode.IO_FAILURE, "Injected OpenSpec read failure"),
+        )
+        val failingChangeSource = object : ChangeSource {
+            override fun load(root: Path, changeId: ChangeId): SddResult<ChangeBundle> = expected
+        }
+        val workflow = SubmissionWorkflow(
+            GenericExecutionReader(),
+            GenericSubmissionService(),
+            failingChangeSource,
+            ProcessGitRevisionSource(),
+            fixture.store,
+            ChangeLock(),
+        )
+
+        val result = workflow.submit(fixture.root, ExecutionId("exec-0001"), submitted)
+
+        assertEquals(expected, result)
+        assertEquals(1, recordCount(fixture, "artifacts"))
+        assertEquals(0, recordCount(fixture, "evidence"))
+        assertEquals(AttemptDisposition.ACTIVE, fixture.state().attempts.single().disposition)
     }
 
     private fun assertStaleOpenSpec(mutation: (CliTestFixture) -> Unit) {
