@@ -193,3 +193,10 @@ This log records the focused command and intended failure observed before each p
 - GREEN (alias only): parent-performed alias-lock test exited `0` with `BUILD SUCCESSFUL in 27s` and `20 actionable tasks: 2 executed, 18 up-to-date`.
 - GREEN (focused): parent-performed FileRuntimeStore/ChangeLock suite exited `0` with `BUILD SUCCESSFUL in 15s` and `20 actionable tasks: 1 executed, 19 up-to-date`.
 - GREEN (complete): parent-performed `:sdd-cli:test` exited `0` with `BUILD SUCCESSFUL in 16s` and `20 actionable tasks: 1 executed, 19 up-to-date`.
+
+### Fix round 2: decoded artifact target finality
+
+- RED (focused): parent-performed run exited `1` after successful compilation; 20 tests ran and exactly 2 failed: missing target/missing ancestor rejection and directory/symlink leaf rejection. The existing contained regular-file decode test passed.
+- Fix: decoded artifact locations now require an existing regular, non-symlink target and verify that its final real path remains beneath `repositoryReal`, retaining the prior lexical and existing-ancestor checks.
+- GREEN (focused): parent-performed `:sdd-cli:test --tests '*FileRuntimeStoreTest*' --tests '*ChangeLockTest*'` exited `0` with `BUILD SUCCESSFUL in 33s` and `20 actionable tasks: 3 executed, 17 up-to-date`.
+- GREEN (complete): parent-performed `:sdd-cli:test` exited `0` with `BUILD SUCCESSFUL in 15s` and `20 actionable tasks: 1 executed, 19 up-to-date`.

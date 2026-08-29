@@ -48,6 +48,14 @@ internal fun ArtifactJson.toArtifact(root: Path): Artifact {
             require(current.toRealPath().startsWith(repositoryReal)) { "artifact location escapes repository root" }
         }
     }
+    require(java.nio.file.Files.exists(resolved, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+        "artifact location must exist"
+    }
+    require(!java.nio.file.Files.isSymbolicLink(resolved) && java.nio.file.Files.isRegularFile(
+        resolved,
+        java.nio.file.LinkOption.NOFOLLOW_LINKS,
+    )) { "artifact location must be a regular non-symlink file" }
+    require(resolved.toRealPath().startsWith(repositoryReal)) { "artifact location escapes repository root" }
     return Artifact(ArtifactId(id), ArtifactType(type), resolved, ArtifactHash(hash), ExecutionId(producedBy), Instant.parse(createdAt))
 }
 internal fun Evidence.toJson() = EvidenceJson(id.value, gateId.value, artifactId.value, artifactHash.value, executionId.value, binding.toJson(), createdAt.toString())

@@ -194,6 +194,36 @@ class FileRuntimeStoreTest {
     }
 
     @Test
+    fun `rejects missing artifact decode targets including missing ancestors`() {
+        val root = createTempDirectory("sdd-runtime-artifact-missing")
+
+        assertFailsWith<IllegalArgumentException> { artifact(root).toJson("results/missing.json").toArtifact(root) }
+        assertFailsWith<IllegalArgumentException> { artifact(root).toJson("missing/ancestor/result.json").toArtifact(root) }
+    }
+
+    @Test
+    fun `rejects directory and symlink artifact decode leaves`() {
+        val root = createTempDirectory("sdd-runtime-artifact-leaf")
+        val results = root.resolve("results").also { it.createDirectories() }
+        val regular = results.resolve("regular.json").also { it.writeText("contained") }
+        val directory = results.resolve("directory.json").also { it.createDirectories() }
+        val symlink = results.resolve("symlink.json")
+        Files.createSymbolicLink(symlink, regular)
+
+        assertFailsWith<IllegalArgumentException> { artifact(root).toJson(root.relativize(directory).toString()).toArtifact(root) }
+        assertFailsWith<IllegalArgumentException> { artifact(root).toJson(root.relativize(symlink).toString()).toArtifact(root) }
+    }
+
+    @Test
+    fun `decodes an existing contained regular artifact file exactly`() {
+        val root = createTempDirectory("sdd-runtime-artifact-contained")
+        val location = root.resolve("results/contained.json").also { it.parent.createDirectories(); it.writeText("contained") }
+        val expected = artifact(root).copy(location = location)
+
+        assertEquals(expected, expected.toJson(root.relativize(location).toString()).toArtifact(root))
+    }
+
+    @Test
     fun `returns io failure when a state file leaf is a directory`() {
         val root = createTempDirectory("sdd-runtime-state-read-io")
         root.resolve(".sdd/runtime/state/change-0001.json").createDirectories()
