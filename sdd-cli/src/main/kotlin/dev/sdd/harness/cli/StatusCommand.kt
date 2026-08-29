@@ -2,19 +2,31 @@ package dev.sdd.harness.cli
 
 import dev.sdd.harness.cli.application.ChangeStatus
 import dev.sdd.harness.cli.application.StatusQuery
+import dev.sdd.harness.core.error.FailureCode
+import dev.sdd.harness.core.error.SddFailure
 import dev.sdd.harness.core.error.SddResult
 import dev.sdd.harness.core.id.ChangeId
+import dev.sdd.harness.core.id.RuntimeIdentifierPolicy
 import dev.sdd.harness.core.workflow.ActionDefinition
 import dev.sdd.harness.core.workflow.NextAction
 import java.io.PrintStream
 import java.nio.file.Path
 
 public class StatusCommand internal constructor(private val query: StatusQuery) {
-    public fun run(root: Path, change: String, out: PrintStream, err: PrintStream): Int =
-        when (val result = query.status(root, ChangeId(change))) {
+    public fun run(root: Path, change: String, out: PrintStream, err: PrintStream): Int {
+        if (!RuntimeIdentifierPolicy.isValid(change)) {
+            return renderFailure(
+                SddResult.Failure(
+                    SddFailure(FailureCode.INVALID_IDENTIFIER, "Invalid runtime identifier: $change"),
+                ),
+                err,
+            )
+        }
+        return when (val result = query.status(root, ChangeId(change))) {
             is SddResult.Failure -> renderFailure(result, err)
             is SddResult.Success -> renderStatus(result.value, out)
         }
+    }
 }
 
 internal fun renderStatus(status: ChangeStatus, out: PrintStream): Int {

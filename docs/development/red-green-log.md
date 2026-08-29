@@ -251,3 +251,11 @@ This log records the focused command and intended failure observed before each p
 - GREEN (focused): the same parent-performed command exited `0` with `BUILD SUCCESSFUL in 38s` and `20 actionable tasks: 4 executed, 16 up-to-date`.
 - GREEN (CLI complete): parent-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-cli:test` exited `0` with `BUILD SUCCESSFUL in 36s` and `20 actionable tasks: 1 executed, 19 up-to-date`.
 - Execution note: all RED/GREEN Gradle runs used the parent-permitted route because the implementer was instructed not to run Gradle.
+
+### Fix round 1: raw identifier validation and read-only regression strength
+
+- RED (focused): parent-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-cli:test --tests '*StatusCommandAcceptanceTest*'` exited `1` with `BUILD FAILED in 41s` and `20 actionable tasks: 2 executed, 18 up-to-date`; 10 tests ran and exactly the empty and whitespace change-ID cases failed with `IllegalArgumentException` before typed validation.
+- Regression guards: the strengthened all-entry snapshot, non-directory lock sentinel, and real `exec-0001` to `exec-0002` supersession/last-attempt cases passed before production changed, confirming the current read-only projection while protecting the reviewer-identified boundaries.
+- Fix: `StatusCommand` validates the raw string with `RuntimeIdentifierPolicy` and renders `INVALID_IDENTIFIER` before constructing `ChangeId`; the prescribed `StatusQuery.status(root, ChangeId)` contract and its own validation remain intact.
+- GREEN (focused): the same parent-performed focused command exited `0` with `BUILD SUCCESSFUL in 31s` and `20 actionable tasks: 3 executed, 17 up-to-date`.
+- GREEN (CLI complete): parent-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-cli:test` exited `0` with `BUILD SUCCESSFUL in 37s` and `20 actionable tasks: 1 executed, 19 up-to-date`.

@@ -3,7 +3,9 @@ package dev.sdd.harness.cli
 import dev.sdd.harness.agent.RoleResultStatus
 import dev.sdd.harness.core.error.FailureCode
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
+import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
 import kotlin.io.path.readText
@@ -58,6 +60,24 @@ class StatusCommandAcceptanceTest {
         assertTrue(result.output.contains("Last execution: exec-0001\n"), result.output)
         assertTrue(result.output.contains("Gate: not evaluated\n"), result.output)
         assertTrue(result.output.endsWith("Next: project-explorer\n"), result.output)
+        assertEquals(before, after)
+    }
+
+    @Test
+    fun `status reports the final stored attempt after a real supersession without changing runtime`() {
+        val fixture = CliTestFixture.create()
+        assertEquals(0, fixture.run("next", fixture.changeId.value).exitCode)
+        fixture.proposal.writeText("# Proposal\n\nChanged input.\n")
+        assertEquals(0, fixture.run("next", fixture.changeId.value).exitCode)
+        val before = snapshotRuntime(fixture.root)
+
+        val result = fixture.run("status", fixture.changeId.value)
+
+        val after = snapshotRuntime(fixture.root)
+        assertEquals(0, result.exitCode)
+        assertEquals("", result.error)
+        assertTrue(result.output.contains("Active execution: exec-0002\n"), result.output)
+        assertTrue(result.output.contains("Last execution: exec-0002\n"), result.output)
         assertEquals(before, after)
     }
 
@@ -134,6 +154,32 @@ class StatusCommandAcceptanceTest {
     }
 
     @Test
+    fun `empty change identifier is rejected before runtime access`() {
+        assertInvalidRawChange("")
+    }
+
+    @Test
+    fun `whitespace change identifier is rejected before runtime access`() {
+        assertInvalidRawChange(" \t")
+    }
+
+    @Test
+    fun `status does not acquire or touch the mutating change lock`() {
+        val fixture = CliTestFixture.create()
+        val runtime = fixture.root.resolve(".sdd/runtime").also { it.createDirectories() }
+        runtime.resolve("locks").writeText("not a lock directory\n")
+        val before = snapshotRuntime(fixture.root)
+
+        val result = fixture.run("status", fixture.changeId.value)
+
+        val after = snapshotRuntime(fixture.root)
+        assertEquals(0, result.exitCode)
+        assertEquals("", result.error)
+        assertTrue(result.output.endsWith("Next: project-explorer\n"), result.output)
+        assertEquals(before, after)
+    }
+
+    @Test
     fun `missing OpenSpec change is a domain failure without runtime creation`() {
         val fixture = CliTestFixture.create()
         fixture.proposal.deleteExisting()
@@ -149,17 +195,30 @@ class StatusCommandAcceptanceTest {
     private fun snapshotRuntime(root: Path): RuntimeSnapshot {
         val runtime = root.resolve(".sdd/runtime")
         if (!runtime.exists()) return RuntimeSnapshot(emptyMap())
-        val files = Files.walk(runtime).use { paths ->
+        val entries = Files.walk(runtime).use { paths ->
             paths
-                .filter { Files.isRegularFile(it) }
                 .sorted()
                 .iterator()
                 .asSequence()
                 .associate { path: Path ->
-                    runtime.relativize(path).toString() to Files.readAllBytes(path).toList()
+                    val relative = runtime.relativize(path).toString().ifEmpty { "." }
+                    relative to snapshotEntry(path)
                 }
         }
-        return RuntimeSnapshot(files)
+        return RuntimeSnapshot(entries)
+    }
+
+    private fun snapshotEntry(path: Path): RuntimeEntry = when {
+        Files.isSymbolicLink(path) -> RuntimeEntry(
+            kind = RuntimeEntryKind.SYMBOLIC_LINK,
+            symlinkTarget = Files.readSymbolicLink(path).toString(),
+        )
+        Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) -> RuntimeEntry(
+            kind = RuntimeEntryKind.REGULAR_FILE,
+            bytes = Files.readAllBytes(path).toList(),
+        )
+        Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) -> RuntimeEntry(RuntimeEntryKind.DIRECTORY)
+        else -> RuntimeEntry(RuntimeEntryKind.OTHER)
     }
 
     private fun mutateManifest(fixture: CliTestFixture, mutation: (String) -> String) {
@@ -181,5 +240,29 @@ class StatusCommandAcceptanceTest {
             .also { it.writeText(content) }
     }
 
-    private data class RuntimeSnapshot(val files: Map<String, List<Byte>>)
+    private fun assertInvalidRawChange(change: String) {
+        val fixture = CliTestFixture.create()
+
+        val result = fixture.run("status", change)
+
+        assertEquals(1, result.exitCode)
+        assertEquals("", result.output)
+        assertTrue(result.error.startsWith("${FailureCode.INVALID_IDENTIFIER}:"), result.error)
+        assertFalse(fixture.root.resolve(".sdd").exists())
+    }
+
+    private data class RuntimeSnapshot(val entries: Map<String, RuntimeEntry>)
+
+    private data class RuntimeEntry(
+        val kind: RuntimeEntryKind,
+        val bytes: List<Byte>? = null,
+        val symlinkTarget: String? = null,
+    )
+
+    private enum class RuntimeEntryKind {
+        DIRECTORY,
+        REGULAR_FILE,
+        SYMBOLIC_LINK,
+        OTHER,
+    }
 }
