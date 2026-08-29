@@ -209,3 +209,12 @@ This log records the focused command and intended failure observed before each p
 - GREEN (focused): the same parent-performed command exited `0` with `BUILD SUCCESSFUL in 41s` and `20 actionable tasks: 4 executed, 16 up-to-date`.
 - GREEN (complete): parent-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-cli:test :sdd-agent-generic:test` exited `0` with `BUILD SUCCESSFUL in 25s` and `22 actionable tasks: 1 executed, 21 up-to-date`.
 - Execution note: RED and GREEN Gradle runs used the parent-permitted route because the subagent sandbox cannot create Gradle's local file-lock coordination socket.
+
+### Fix round 1: stalled-next exit status and execution-record coverage
+
+- Contract RED (focused): parent-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-cli:test --tests '*NextCommandOutcomeTest*' --tests '*NextWorkflowAcceptanceTest*'` exited `1` with `BUILD FAILED in 30s` and `19 actionable tasks: 1 executed, 18 up-to-date`; test compilation failed only on the two intended unresolved `renderNextOutcome` references.
+- Behavioral RED (focused): after extracting the existing rendering unchanged, the same command exited `1` with `BUILD FAILED in 38s` and `20 actionable tasks: 4 executed, 16 up-to-date`; 11 tests ran and exactly 3 failed because blocked rendering, unavailable rendering, and the blocked CLI route expected domain exit `1` but received `0`.
+- Execution-record coverage: deleting the active execution package produced a replacement while preserving the superseded attempt; corrupting its manifest returned `RUNTIME_DATA_INVALID` without replacement or state mutation. Both tests passed before production changes, confirming the existing reader gate rather than testing a mock.
+- Fix: `NextCommand` now delegates successful outcome rendering to one testable function; `Blocked` and `NoActionAvailable` retain their stable output and return expected-domain exit `1`. Ready and complete remain exit `0`.
+- GREEN (focused): the same focused command exited `0` with `BUILD SUCCESSFUL in 30s` and `20 actionable tasks: 3 executed, 17 up-to-date`.
+- GREEN (complete): parent-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-cli:test :sdd-agent-generic:test` exited `0` with `BUILD SUCCESSFUL in 20s` and `22 actionable tasks: 1 executed, 21 up-to-date`.
