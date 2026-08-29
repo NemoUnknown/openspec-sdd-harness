@@ -117,6 +117,19 @@ class GenericExecutionExporterTest {
         assertFalse(Files.exists(root.parent.resolve("outside")))
     }
 
+    @Test
+    fun `does not create runtime directories through an escaping sdd symlink`() {
+        val root = createTempDirectory("sdd-generic-export-runtime-symlink")
+        val outside = createTempDirectory("sdd-generic-export-runtime-outside")
+        Files.createSymbolicLink(root.resolve(".sdd"), outside)
+        val source = root.resolve("input.txt").also { it.writeText("alpha\n") }
+
+        val result = GenericExecutionExporter().export(root, executionPackage(source, source))
+
+        assertEquals(FailureCode.EXECUTION_NOT_FOUND, (result as SddResult.Failure).failure.code)
+        assertFalse(Files.exists(outside.resolve("runtime/executions")))
+    }
+
     private fun executionPackage(alpha: Path, beta: Path): ExecutionPackage = ExecutionPackage(
         executionId = ExecutionId("exec-0001"),
         changeId = ChangeId("payment-limit"),

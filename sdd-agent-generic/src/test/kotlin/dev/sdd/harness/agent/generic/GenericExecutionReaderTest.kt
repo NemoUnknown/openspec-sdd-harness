@@ -95,6 +95,19 @@ class GenericExecutionReaderTest {
         assertEquals(FailureCode.EXECUTION_NOT_FOUND, (result as SddResult.Failure).failure.code)
     }
 
+    @Test
+    fun `does not read a manifest symlink outside its execution directory`() {
+        val root = executionRoot()
+        val outside = createTempDirectory("sdd-generic-manifest-outside")
+        outside.resolve("manifest.json").writeText(manifest("exec-reader-1"))
+        val manifest = root.resolve(".sdd/runtime/executions/exec-reader-1/manifest.json")
+        Files.createSymbolicLink(manifest, outside.resolve("manifest.json"))
+
+        val result = GenericExecutionReader().load(root, ExecutionId("exec-reader-1"))
+
+        assertEquals(FailureCode.RUNTIME_DATA_INVALID, (result as SddResult.Failure).failure.code)
+    }
+
     private fun executionRoot(): Path = createTempDirectory("sdd-generic-reader-root").also {
         it.resolve(".sdd/runtime/executions/exec-reader-1").createDirectories()
     }

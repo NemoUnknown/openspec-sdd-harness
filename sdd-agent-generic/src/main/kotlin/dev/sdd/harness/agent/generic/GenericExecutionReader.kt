@@ -41,8 +41,14 @@ public class GenericExecutionReader {
             return failure(FailureCode.EXECUTION_NOT_FOUND, "Execution '${executionId.value}' was not found")
         }
 
+        val manifest = directory.resolve("manifest.json")
         val manifestContent = try {
-            Files.readString(directory.resolve("manifest.json"))
+            val realDirectory = directory.toRealPath()
+            val realManifest = manifest.toRealPath()
+            if (!realManifest.startsWith(realDirectory)) {
+                return failure(FailureCode.RUNTIME_DATA_INVALID, "Execution manifest escapes its execution directory")
+            }
+            Files.readString(manifest)
         } catch (_: NoSuchFileException) {
             return failure(FailureCode.RUNTIME_DATA_INVALID, "Execution manifest is missing")
         } catch (error: Exception) {
@@ -95,6 +101,15 @@ internal fun resolveExecutionDirectory(
         val executionRoot = root.normalize().resolve(".sdd/runtime/executions").normalize()
         if (!executionRoot.startsWith(root.normalize())) {
             return failure(FailureCode.INVALID_IDENTIFIER, "Execution identifier '${executionId.value}' is invalid")
+        }
+        listOf(
+            root.normalize().resolve(".sdd"),
+            root.normalize().resolve(".sdd/runtime"),
+            executionRoot,
+        ).forEach { component ->
+            if (Files.exists(component, java.nio.file.LinkOption.NOFOLLOW_LINKS) && !component.toRealPath().startsWith(repositoryRoot)) {
+                return failure(FailureCode.EXECUTION_NOT_FOUND, "Execution '${executionId.value}' was not found")
+            }
         }
         if (createExecutionsRoot) Files.createDirectories(executionRoot)
         if (!executionRoot.isDirectory()) {

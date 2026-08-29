@@ -11,6 +11,10 @@ This log records the focused command and intended failure observed before each p
 - Correction: the resolver now returns a normalized logical path derived from the caller-supplied root, while retaining real-path checks for the executions root and every existing execution directory.
 - GREEN (focused): parent-performed focused reader/submission suite exited `0` with `BUILD SUCCESSFUL in 27s` and `12 actionable tasks: 3 executed, 9 up-to-date`.
 - GREEN (complete): parent-performed `:sdd-agent-generic:test` exited `0` with `BUILD SUCCESSFUL in 20s` and `12 actionable tasks: 1 executed, 11 up-to-date`.
+- Fix round 1 RED (reader/submission): parent-performed focused run exited `1`; 20 tests ran and exactly 6 failed: external manifest symlink (line 108), broken receipt-symlink I/O classification (line 198), malformed receipt hash (line 211), invalid UTF-8/no persistence (line 226), external result symlink (line 185), and interrupted temporary-file recovery (line 168).
+- Fix round 1 RED (exporter): parent-performed exporter-focused run exited `1`; 5 tests ran and exactly 1 failed: an escaping `.sdd` symlink created external runtime directories (line 130).
+- Fix round 1 GREEN (focused): parent-performed combined reader/submission/exporter suite exited `0` with `BUILD SUCCESSFUL in 42s` and `12 actionable tasks: 4 executed, 8 up-to-date`.
+- Fix round 1 GREEN (complete): parent-performed `:sdd-agent-generic:test` exited `0` with `BUILD SUCCESSFUL in 14s` and `12 actionable tasks: 1 executed, 11 up-to-date`.
 
 ## Next workflow action
 
