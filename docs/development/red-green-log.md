@@ -200,3 +200,12 @@ This log records the focused command and intended failure observed before each p
 - Fix: decoded artifact locations now require an existing regular, non-symlink target and verify that its final real path remains beneath `repositoryReal`, retaining the prior lexical and existing-ancestor checks.
 - GREEN (focused): parent-performed `:sdd-cli:test --tests '*FileRuntimeStoreTest*' --tests '*ChangeLockTest*'` exited `0` with `BUILD SUCCESSFUL in 33s` and `20 actionable tasks: 3 executed, 17 up-to-date`.
 - GREEN (complete): parent-performed `:sdd-cli:test` exited `0` with `BUILD SUCCESSFUL in 15s` and `20 actionable tasks: 1 executed, 19 up-to-date`.
+
+## State-aware and idempotent CLI next
+
+- RED (focused): parent-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-cli:test --tests '*NextWorkflowAcceptanceTest*'` exited `1` with `BUILD FAILED in 39s` and `20 actionable tasks: 2 executed, 18 up-to-date`.
+- Observed: all 6 acceptance tests compiled and failed: unsupported persisted workflow identity, first persisted active execution, unsafe change identifier, changed already-dirty source content, unchanged active-execution reuse, and changed OpenSpec content.
+- Expected reason: the old command always exported a package and neither read nor persisted workflow state.
+- GREEN (focused): the same parent-performed command exited `0` with `BUILD SUCCESSFUL in 41s` and `20 actionable tasks: 4 executed, 16 up-to-date`.
+- GREEN (complete): parent-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-cli:test :sdd-agent-generic:test` exited `0` with `BUILD SUCCESSFUL in 25s` and `22 actionable tasks: 1 executed, 21 up-to-date`.
+- Execution note: RED and GREEN Gradle runs used the parent-permitted route because the subagent sandbox cannot create Gradle's local file-lock coordination socket.
