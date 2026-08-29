@@ -36,15 +36,23 @@ private fun GateEvaluationJson.toEvaluation() = GateEvaluation(GateId(gateId), G
 internal fun Artifact.toJson(location: String) = ArtifactJson(id.value, type.value, location, hash.value, producedBy.value, createdAt.toString())
 internal fun ArtifactJson.toArtifact(root: Path): Artifact {
     val repository = root.toAbsolutePath().normalize()
+    val repositoryReal = repository.toRealPath()
     val relative = Path.of(location)
     require(!relative.isAbsolute) { "artifact location must be repository-relative" }
     val resolved = repository.resolve(relative).normalize()
     require(resolved.startsWith(repository)) { "artifact location escapes repository root" }
+    var current = repository
+    repository.relativize(resolved).forEach { part ->
+        current = current.resolve(part)
+        if (java.nio.file.Files.exists(current, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            require(current.toRealPath().startsWith(repositoryReal)) { "artifact location escapes repository root" }
+        }
+    }
     return Artifact(ArtifactId(id), ArtifactType(type), resolved, ArtifactHash(hash), ExecutionId(producedBy), Instant.parse(createdAt))
 }
 internal fun Evidence.toJson() = EvidenceJson(id.value, gateId.value, artifactId.value, artifactHash.value, executionId.value, binding.toJson(), createdAt.toString())
 internal fun EvidenceJson.toEvidence() = Evidence(EvidenceId(id), GateId(gateId), ArtifactId(artifactId), ArtifactHash(artifactHash), ExecutionId(executionId), binding.toBinding(), Instant.parse(createdAt))
 private fun EvidenceBinding.toJson() = EvidenceBindingJson(workflowId.value, workflowVersion, outputSchemaId, outputSchemaHash, repositoryCommitId, repositorySnapshotHash, openSpecInputs.toJsonInputs())
 private fun EvidenceBindingJson.toBinding() = EvidenceBinding(WorkflowId(workflowId), workflowVersion, outputSchemaId, outputSchemaHash, repositoryCommitId, repositorySnapshotHash, openSpecInputs.map { it.toInput() })
-private fun List<EvidenceInput>.toJsonInputs() = map { EvidenceInputJson(it.path, it.hash.value) }.sortedWith(compareBy(EvidenceInputJson::path, EvidenceInputJson::hash))
+private fun List<EvidenceInput>.toJsonInputs() = map { EvidenceInputJson(it.path, it.hash.value) }
 private fun EvidenceInputJson.toInput() = EvidenceInput(path, ArtifactHash(hash))

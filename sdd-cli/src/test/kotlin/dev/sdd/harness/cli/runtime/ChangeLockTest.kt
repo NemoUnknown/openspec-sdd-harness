@@ -2,7 +2,9 @@ package dev.sdd.harness.cli.runtime
 
 import dev.sdd.harness.core.error.SddResult
 import dev.sdd.harness.core.id.ChangeId
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -10,6 +12,7 @@ import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.assertFailsWith
 
 class ChangeLockTest {
     @Test
@@ -24,7 +27,7 @@ class ChangeLockTest {
         val executor = Executors.newFixedThreadPool(2)
 
         try {
-            val first = executor.submit {
+            val first = executor.submit(Callable<SddResult<Unit>> {
                 lock.withLock(root, ChangeId("change-0001")) {
                     val now = current.incrementAndGet()
                     maxConcurrency.updateAndGet { maxOf(it, now) }
@@ -34,7 +37,7 @@ class ChangeLockTest {
                     current.decrementAndGet()
                     SddResult.Success(Unit)
                 }
-            }
+            })
             assertTrue(entered.await(5, TimeUnit.SECONDS))
             val second = executor.submit {
                 secondAttempting.countDown()
@@ -78,5 +81,52 @@ class ChangeLockTest {
         } finally {
             executor.shutdownNow()
         }
+    }
+
+    @Test
+    fun `serializes one change through a symlink repository alias`() {
+        val root = createTempDirectory("sdd-change-lock-real")
+        val aliasParent = createTempDirectory("sdd-change-lock-alias")
+        val alias = aliasParent.resolve("repository")
+        Files.createSymbolicLink(alias, root)
+        val lock = ChangeLock()
+        val entered = CountDownLatch(1)
+        val secondAttempting = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val executor = Executors.newFixedThreadPool(2)
+
+        try {
+            val first = executor.submit(Callable<SddResult<Unit>> {
+                lock.withLock(root, ChangeId("change-0001")) {
+                    entered.countDown()
+                    assertTrue(secondAttempting.await(5, TimeUnit.SECONDS))
+                    assertTrue(release.await(5, TimeUnit.SECONDS))
+                    SddResult.Success(Unit)
+                }
+            })
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            val second = executor.submit(Callable<SddResult<Unit>> {
+                secondAttempting.countDown()
+                lock.withLock(alias, ChangeId("change-0001")) { SddResult.Success(Unit) }
+            })
+            release.countDown()
+            val firstResult = first.get(5, TimeUnit.SECONDS)
+            val secondResult = second.get(5, TimeUnit.SECONDS)
+            assertTrue(firstResult is SddResult.Success<*>, "first=$firstResult second=$secondResult")
+            assertTrue(secondResult is SddResult.Success<*>, "first=$firstResult second=$secondResult")
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `propagates operation exceptions and releases the lock`() {
+        val root = createTempDirectory("sdd-change-lock-exception")
+        val lock = ChangeLock()
+
+        assertFailsWith<IllegalStateException> {
+            lock.withLock<Unit>(root, ChangeId("change-0001")) { throw IllegalStateException("boom") }
+        }
+        assertTrue(lock.withLock(root, ChangeId("change-0001")) { SddResult.Success(Unit) } is SddResult.Success)
     }
 }

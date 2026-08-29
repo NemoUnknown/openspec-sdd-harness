@@ -28,6 +28,9 @@ import dev.sdd.harness.core.workflow.WorkflowState
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.readText
@@ -36,6 +39,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.test.assertFailsWith
 
 class FileRuntimeStoreTest {
     private val store = FileRuntimeStore()
@@ -134,6 +138,84 @@ class FileRuntimeStoreTest {
 
         assertEquals(null, assertSuccess(store.loadState(root, ChangeId("change-0001"))))
         assertFalse(Files.exists(root.resolve(".sdd/runtime")))
+    }
+
+    @Test
+    fun `publishes one immutable artifact winner during concurrent conflict`() {
+        val root = createTempDirectory("sdd-runtime-immutable-race")
+        val start = CountDownLatch(1)
+        val executor = Executors.newFixedThreadPool(2)
+        val first = artifact(root).copy(hash = ArtifactHash("first-hash"))
+        val second = artifact(root).copy(hash = ArtifactHash("second-hash"))
+
+        try {
+            val futures = listOf(first, second).map { candidate -> executor.submit<SddResult<Unit>> {
+                assertTrue(start.await(5, TimeUnit.SECONDS))
+                store.saveArtifact(root, candidate)
+            } }
+            start.countDown()
+            val results = futures.map { it.get(5, TimeUnit.SECONDS) }
+            assertEquals(1, results.count { it is SddResult.Success })
+            assertEquals(1, results.count { it is SddResult.Failure && it.failure.code == FailureCode.RUNTIME_CONFLICT })
+            val winner = if (results[0] is SddResult.Success) first else second
+            val persisted = root.resolve(".sdd/runtime/artifacts/artifact-0001.json").readText()
+            assertTrue(persisted.contains("\"hash\": \"${winner.hash.value}\""))
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `rejects artifact and evidence leaf symlinks without reading outside`() {
+        val root = createTempDirectory("sdd-runtime-leaf-symlink")
+        val outside = createTempDirectory("sdd-runtime-leaf-outside")
+        val artifactTarget = outside.resolve("artifact.json").also { it.writeText("outside-artifact") }
+        val evidenceTarget = outside.resolve("evidence.json").also { it.writeText("outside-evidence") }
+        root.resolve(".sdd/runtime/artifacts").createDirectories()
+        root.resolve(".sdd/runtime/evidence").createDirectories()
+        Files.createSymbolicLink(root.resolve(".sdd/runtime/artifacts/artifact-0001.json"), artifactTarget)
+        Files.createSymbolicLink(root.resolve(".sdd/runtime/evidence/evidence-0001.json"), evidenceTarget)
+
+        assertFailure(FailureCode.RUNTIME_DATA_INVALID, store.saveArtifact(root, artifact(root)))
+        assertFailure(FailureCode.RUNTIME_DATA_INVALID, store.saveEvidence(root, evidence()))
+        assertEquals("outside-artifact", artifactTarget.readText())
+        assertEquals("outside-evidence", evidenceTarget.readText())
+    }
+
+    @Test
+    fun `rejects an artifact decode location beneath an escaping symlink`() {
+        val root = createTempDirectory("sdd-runtime-artifact-decode")
+        val outside = createTempDirectory("sdd-runtime-artifact-decode-outside")
+        root.resolve("results").createDirectories()
+        Files.createSymbolicLink(root.resolve("results/external"), outside)
+        val json = artifact(root).toJson("results/external/result.json")
+
+        assertFailsWith<IllegalArgumentException> { json.toArtifact(root) }
+    }
+
+    @Test
+    fun `returns io failure when a state file leaf is a directory`() {
+        val root = createTempDirectory("sdd-runtime-state-read-io")
+        root.resolve(".sdd/runtime/state/change-0001.json").createDirectories()
+
+        assertFailure(FailureCode.IO_FAILURE, store.loadState(root, ChangeId("change-0001")))
+    }
+
+    @Test
+    fun `round trips unsorted duplicate OpenSpec inputs without changing list semantics`() {
+        val root = createTempDirectory("sdd-runtime-input-list")
+        val original = state(root)
+        val inputs = listOf(
+            EvidenceInput("z.md", ArtifactHash("z")),
+            EvidenceInput("a.md", ArtifactHash("a")),
+            EvidenceInput("z.md", ArtifactHash("z")),
+        )
+        val state = original.copy(attempts = original.attempts.map { attempt ->
+            attempt.copy(fingerprint = attempt.fingerprint.copy(openSpecInputs = inputs))
+        })
+
+        assertSuccess(store.saveState(root, state))
+        assertEquals(state, assertSuccess(store.loadState(root, state.changeId)))
     }
 
     private fun state(root: Path): ChangeWorkflowState {

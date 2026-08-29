@@ -183,3 +183,13 @@ This log records the focused command and intended failure observed before each p
 - Root causes and fixes: `sdd-cli` lacked the repository's existing Kotlin serialization compiler plugin, so its required DTO serializers were not generated; its check-then-create directory initialization did not tolerate `FileAlreadyExistsException` from a concurrent winner. Applied that existing plugin and revalidated the winner-created directory after tolerating the race.
 - GREEN (focused): parent-performed runtime store/lock suite exited `0` with `BUILD SUCCESSFUL in 51s` and `20 actionable tasks: 4 executed, 16 up-to-date`.
 - GREEN (complete): parent-performed `:sdd-cli:test` exited `0` with `BUILD SUCCESSFUL in 19s` and `20 actionable tasks: 1 executed, 19 up-to-date`.
+
+### Fix round 1: immutable race, leaf safety, and canonical locks
+
+- Initial RED checkpoint was invalid: the new lock tests did not compile because Kotlin inferred the `Runnable` overload and a throwing operation lacked a result type. Tests only were corrected with `SddResult.Success<*>` checks and an explicit `withLock<Unit>`.
+- RED (focused): parent-performed run exited `1` after successful compilation; 17 tests ran and exactly 7 failed: concurrent immutable winner, artifact/evidence leaf symlinks, artifact decode beneath an escaping symlink, alias-repository same-change locking, operation exception propagation/release, state leaf-directory I/O classification, and unsorted duplicate OpenSpec list round-trip.
+- Fixes: immutable publication now creates a hard link from a complete sibling temporary file without replacement and verifies the winner; immutable leaf symlinks/non-regular files are rejected before reads; artifact decode rechecks real containment of existing ancestors; state read I/O is classified before JSON decoding; OpenSpec input lists retain order and duplicates; lock files are canonicalized through the real lock directory and operation exceptions propagate after cleanup.
+- Alias-test diagnosis: the remaining alias assertion observed `first=null second=null`, proving both lock calls ran but Java selected `ExecutorService.submit(Runnable)`. The test now explicitly uses `Callable<SddResult<Unit>>`; no production change was needed for that diagnosis.
+- GREEN (alias only): parent-performed alias-lock test exited `0` with `BUILD SUCCESSFUL in 27s` and `20 actionable tasks: 2 executed, 18 up-to-date`.
+- GREEN (focused): parent-performed FileRuntimeStore/ChangeLock suite exited `0` with `BUILD SUCCESSFUL in 15s` and `20 actionable tasks: 1 executed, 19 up-to-date`.
+- GREEN (complete): parent-performed `:sdd-cli:test` exited `0` with `BUILD SUCCESSFUL in 16s` and `20 actionable tasks: 1 executed, 19 up-to-date`.

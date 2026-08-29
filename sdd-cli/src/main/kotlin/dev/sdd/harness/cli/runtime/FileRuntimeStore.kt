@@ -22,8 +22,13 @@ internal class FileRuntimeStore {
         val target = directory.resolve("${changeId.value}.json")
         validateExisting(runtimePath, target).let { if (it is SddResult.Failure) return it }
         if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) return SddResult.Success(null)
+        val content = try {
+            Files.readString(target)
+        } catch (error: Exception) {
+            return failure(FailureCode.IO_FAILURE, "Could not read runtime state: ${error.message}")
+        }
         return try {
-            val envelope = json.decodeFromString<StateEnvelopeJson>(Files.readString(target))
+            val envelope = json.decodeFromString<StateEnvelopeJson>(content)
             require(envelope.formatVersion == 1) { "unsupported format version ${envelope.formatVersion}" }
             val state = envelope.state.toState()
             require(state.changeId == changeId) { "state change ID does not match file" }
@@ -59,8 +64,15 @@ internal class FileRuntimeStore {
     private fun writeImmutable(target: Path, bytes: ByteArray): SddResult<Unit> {
         verifyExisting(target, bytes)?.let { return it }
         val temporary = target.resolveSibling(".${target.fileName}.tmp-${UUID.randomUUID()}")
-        return try { Files.write(temporary, bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE); Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE); SddResult.Success(Unit) }
-        catch (error: Exception) { try { Files.deleteIfExists(temporary) } catch (_: Exception) {} ; verifyExisting(target, bytes) ?: failure(FailureCode.IO_FAILURE, "Could not write runtime record: ${error.message}") }
+        return try {
+            Files.write(temporary, bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+            Files.createLink(target, temporary)
+            SddResult.Success(Unit)
+        } catch (error: Exception) {
+            verifyExisting(target, bytes) ?: failure(FailureCode.IO_FAILURE, "Could not write runtime record: ${error.message}")
+        } finally {
+            try { Files.deleteIfExists(temporary) } catch (_: Exception) {}
+        }
     }
     private fun writeReplacing(target: Path, bytes: ByteArray): SddResult<Unit> {
         val temporary = target.resolveSibling(".${target.fileName}.tmp-${UUID.randomUUID()}")
@@ -69,6 +81,9 @@ internal class FileRuntimeStore {
     }
     private fun verifyExisting(target: Path, bytes: ByteArray): SddResult<Unit>? {
         if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) return null
+        if (Files.isSymbolicLink(target) || !Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+            return failure(FailureCode.RUNTIME_DATA_INVALID, "Runtime record is not a regular file: $target")
+        }
         return try { if (Files.readAllBytes(target).contentEquals(bytes)) SddResult.Success(Unit) else failure(FailureCode.RUNTIME_CONFLICT, "Immutable runtime record conflicts: $target") } catch (error: Exception) { failure(FailureCode.IO_FAILURE, "Could not verify runtime record: ${error.message}") }
     }
 
