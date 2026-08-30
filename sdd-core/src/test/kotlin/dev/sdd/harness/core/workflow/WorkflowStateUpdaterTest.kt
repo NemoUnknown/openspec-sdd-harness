@@ -8,6 +8,7 @@ import dev.sdd.harness.core.id.ArtifactHash
 import dev.sdd.harness.core.id.ArtifactId
 import dev.sdd.harness.core.id.ChangeId
 import dev.sdd.harness.core.id.ExecutionId
+import dev.sdd.harness.core.id.EvidenceId
 import dev.sdd.harness.core.id.GateId
 import dev.sdd.harness.core.id.RoleId
 import dev.sdd.harness.core.id.StageId
@@ -34,7 +35,7 @@ class WorkflowStateUpdaterTest {
         gateId = GateId("project-context-valid"),
         decision = GateDecision.SATISFIED,
         artifactId = ArtifactId("artifact-0001"),
-        evidenceId = null,
+        evidenceId = EvidenceId("evidence-0001"),
         reasons = emptySet(),
     )
     private val blockedEvaluation = GateEvaluation(
@@ -174,6 +175,42 @@ class WorkflowStateUpdaterTest {
                 stage = StageId("project-exploration"),
                 actionIndex = 0,
                 evaluation = blockedEvaluation,
+            )
+        }
+    }
+
+    @Test
+    fun `gate transition rejects a satisfied evaluation mutated to contain blocking reasons`() {
+        val mutableReasons = linkedSetOf<GateBlockReason>()
+        val evaluation = satisfiedEvaluation.copy(reasons = mutableReasons)
+        mutableReasons += GateBlockReason.STALE_REPOSITORY
+
+        assertFailsWith<IllegalArgumentException> {
+            updater.gateEvaluated(
+                initialState,
+                executionId = ExecutionId("exec-0001"),
+                fingerprint = fingerprint,
+                stage = StageId("project-exploration"),
+                actionIndex = 0,
+                evaluation = evaluation,
+            )
+        }
+    }
+
+    @Test
+    fun `gate transition rejects a blocked evaluation mutated to remove blocking reasons`() {
+        val mutableReasons = linkedSetOf(GateBlockReason.STALE_REPOSITORY)
+        val evaluation = blockedEvaluation.copy(reasons = mutableReasons)
+        mutableReasons.clear()
+
+        assertFailsWith<IllegalArgumentException> {
+            updater.gateEvaluated(
+                initialState,
+                executionId = ExecutionId("exec-0001"),
+                fingerprint = fingerprint,
+                stage = StageId("project-exploration"),
+                actionIndex = 0,
+                evaluation = evaluation,
             )
         }
     }

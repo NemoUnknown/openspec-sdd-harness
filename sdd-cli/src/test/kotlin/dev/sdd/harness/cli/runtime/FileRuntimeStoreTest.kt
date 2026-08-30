@@ -83,6 +83,30 @@ class FileRuntimeStoreTest {
     }
 
     @Test
+    fun `rejects persisted gate evaluation with an invalid decision evidence reason combination`() {
+        val root = createTempDirectory("sdd-runtime-invalid-gate")
+        val validState = state(root)
+        assertSuccess(store.saveState(root, validState))
+        val stateFile = root.resolve(".sdd/runtime/state/change-0001.json")
+        val original = stateFile.readText()
+        val invalid = original.replaceFirst(
+            "\"decision\": \"BLOCKED\"",
+            "\"decision\": \"SATISFIED\"",
+        )
+        assertFalse(original == invalid, "The persisted fixture must contain a blocked evaluation")
+        stateFile.writeText(invalid)
+
+        val result = store.loadState(root, ChangeId("change-0001"))
+
+        assertEquals(
+            FailureCode.RUNTIME_DATA_INVALID,
+            (result as? SddResult.Failure)?.failure?.code,
+            "Invalid persisted gate evaluation must be rejected instead of decoded as $result",
+        )
+        assertEquals(invalid, stateFile.readText())
+    }
+
+    @Test
     fun `saves identical artifact and evidence idempotently but rejects conflicts`() {
         val root = createTempDirectory("sdd-runtime-immutable")
         val artifact = artifact(root)

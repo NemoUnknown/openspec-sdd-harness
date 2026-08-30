@@ -24,7 +24,24 @@ public data class GateEvaluation(
     val artifactId: ArtifactId,
     val evidenceId: EvidenceId?,
     val reasons: Set<GateBlockReason>,
-)
+) {
+    init {
+        requireValid()
+    }
+
+    internal fun requireValid(): Unit {
+        when (decision) {
+            GateDecision.SATISFIED -> {
+                require(evidenceId != null) { "A satisfied gate evaluation requires evidence" }
+                require(reasons.isEmpty()) { "A satisfied gate evaluation cannot contain blocking reasons" }
+            }
+            GateDecision.BLOCKED -> {
+                require(evidenceId == null) { "A blocked gate evaluation cannot contain evidence" }
+                require(reasons.isNotEmpty()) { "A blocked gate evaluation requires a blocking reason" }
+            }
+        }
+    }
+}
 
 public data class ProjectContextGateInput(
     val artifactId: ArtifactId,

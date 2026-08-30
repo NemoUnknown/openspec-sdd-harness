@@ -5,6 +5,7 @@ import dev.sdd.harness.core.id.EvidenceId
 import dev.sdd.harness.core.id.GateId
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class ProjectContextGateEvaluatorTest {
     private val evaluator = ProjectContextGateEvaluator()
@@ -110,6 +111,50 @@ class ProjectContextGateEvaluatorTest {
             ),
             result.reasons.toList(),
         )
+    }
+
+    @Test
+    fun `satisfied evaluation requires evidence and forbids blocking reasons`() {
+        assertFailsWith<IllegalArgumentException> {
+            GateEvaluation(
+                gateId = GateId("project-context-valid"),
+                decision = GateDecision.SATISFIED,
+                artifactId = ArtifactId("artifact-0001"),
+                evidenceId = null,
+                reasons = emptySet(),
+            )
+        }
+        assertFailsWith<IllegalArgumentException> {
+            GateEvaluation(
+                gateId = GateId("project-context-valid"),
+                decision = GateDecision.SATISFIED,
+                artifactId = ArtifactId("artifact-0001"),
+                evidenceId = EvidenceId("evidence-0001"),
+                reasons = setOf(GateBlockReason.STALE_REPOSITORY),
+            )
+        }
+    }
+
+    @Test
+    fun `blocked evaluation forbids evidence and requires a blocking reason`() {
+        assertFailsWith<IllegalArgumentException> {
+            GateEvaluation(
+                gateId = GateId("project-context-valid"),
+                decision = GateDecision.BLOCKED,
+                artifactId = ArtifactId("artifact-0001"),
+                evidenceId = EvidenceId("evidence-0001"),
+                reasons = setOf(GateBlockReason.STALE_REPOSITORY),
+            )
+        }
+        assertFailsWith<IllegalArgumentException> {
+            GateEvaluation(
+                gateId = GateId("project-context-valid"),
+                decision = GateDecision.BLOCKED,
+                artifactId = ArtifactId("artifact-0001"),
+                evidenceId = null,
+                reasons = emptySet(),
+            )
+        }
     }
 
     private fun assertBlockedFor(

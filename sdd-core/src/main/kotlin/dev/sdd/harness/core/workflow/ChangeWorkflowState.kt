@@ -105,6 +105,7 @@ public class WorkflowStateUpdater {
         actionIndex: Int,
         evaluation: GateEvaluation,
     ): ChangeWorkflowState {
+        evaluation.requireValid()
         val completed = evaluation.decision == GateDecision.SATISFIED
         val nextDecisionState = if (completed) {
             state.decisionState.copy(
