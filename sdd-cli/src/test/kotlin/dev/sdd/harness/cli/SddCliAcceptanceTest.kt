@@ -4,9 +4,28 @@ import kotlin.io.path.exists
 import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SddCliAcceptanceTest {
+    @Test
+    fun `submit rejects blank execution identifiers before runtime access or writes`() {
+        listOf("", "   ").forEach { executionId ->
+            val fixture = CliTestFixture.create()
+            val runtime = fixture.root.resolve(".sdd/runtime")
+
+            val result = fixture.run("submit", executionId, "missing-result.json")
+
+            assertEquals(1, result.exitCode, "executionId='$executionId'")
+            assertEquals("", result.output, "executionId='$executionId'")
+            assertTrue(
+                result.error.startsWith("INVALID_IDENTIFIER:"),
+                "executionId='$executionId' error=${result.error}",
+            )
+            assertFalse(runtime.exists(), "executionId='$executionId'")
+        }
+    }
+
     @Test
     fun `status requires exactly one change argument`() {
         val fixture = CliTestFixture.create()
