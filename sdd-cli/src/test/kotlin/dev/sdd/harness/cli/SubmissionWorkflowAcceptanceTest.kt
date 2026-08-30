@@ -9,6 +9,7 @@ import dev.sdd.harness.cli.runtime.ChangeLock
 import dev.sdd.harness.core.error.FailureCode
 import dev.sdd.harness.core.error.SddFailure
 import dev.sdd.harness.core.error.SddResult
+import dev.sdd.harness.core.evidence.EvidenceInput
 import dev.sdd.harness.core.gate.GateBlockReason
 import dev.sdd.harness.core.gate.GateDecision
 import dev.sdd.harness.core.id.ChangeId
@@ -17,6 +18,7 @@ import dev.sdd.harness.core.workflow.AttemptDisposition
 import dev.sdd.harness.core.workflow.CompletedAction
 import dev.sdd.harness.openspec.ChangeBundle
 import dev.sdd.harness.openspec.ChangeSource
+import dev.sdd.harness.openspec.FileOpenSpecChangeSource
 import dev.sdd.harness.vcs.ProcessGitRevisionSource
 import java.nio.file.Files
 import java.nio.file.Path
@@ -36,11 +38,49 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 class SubmissionWorkflowAcceptanceTest {
+    @Test
+    fun `mutable manifest cannot rebind the authoritative persisted attempt fingerprint`() {
+        val fixture = CliTestFixture.create()
+        assertEquals(0, fixture.run("next", fixture.changeId.value).exitCode)
+        val stateFile = fixture.root.resolve(".sdd/runtime/state/${fixture.changeId.value}.json")
+        val stateBefore = stateFile.readBytes()
+        val fingerprintBefore = fixture.state().attempts.single().fingerprint
+
+        fixture.root.resolve("tracked.txt").writeText("mutated repository bytes\n")
+        fixture.proposal.writeText("# Proposal\n\nMutated OpenSpec bytes.\n")
+        val currentRevision = assertSuccess(ProcessGitRevisionSource().capture(fixture.root))
+        val currentInputs = assertSuccess(FileOpenSpecChangeSource().load(fixture.root, fixture.changeId))
+            .artifacts
+            .map { EvidenceInput(it.path.joinToString("/"), it.hash) }
+            .sortedBy(EvidenceInput::path)
+        rewriteManifestBinding(fixture, currentRevision.commitId, currentRevision.changedPaths, currentRevision.snapshotHash, currentInputs)
+        val submitted = writeResult(fixture)
+
+        val result = submit(fixture, submitted)
+
+        assertEquals(1, result.exitCode)
+        assertTrue(result.error.startsWith("${FailureCode.RUNTIME_CONFLICT}:"), result.error)
+        assertEquals("", result.output)
+        assertContentEquals(stateBefore, stateFile.readBytes())
+        assertEquals(fingerprintBefore, fixture.state().attempts.single().fingerprint)
+        assertEquals(AttemptDisposition.ACTIVE, fixture.state().attempts.single().disposition)
+        assertTrue(fixture.state().decisionState.completedActions.isEmpty())
+        assertTrue(fixture.state().decisionState.satisfiedGates.isEmpty())
+        assertEquals(0, recordCount(fixture, "artifacts"))
+        assertEquals(0, recordCount(fixture, "evidence"))
+        assertFalse(fixture.root.resolve(".sdd/runtime/executions/exec-0001/submission.json").exists())
+        assertFalse(fixture.root.resolve(".sdd/runtime/executions/exec-0001/result.json").exists())
+    }
+
     @Test
     fun `fresh completed submission persists artifact evidence and completed workflow state`() {
         val fixture = CliTestFixture.create()
@@ -475,6 +515,34 @@ class SubmissionWorkflowAcceptanceTest {
         path.writeText(changed)
     }
 
+    private fun rewriteManifestBinding(
+        fixture: CliTestFixture,
+        commitId: String,
+        changedPaths: List<String>,
+        snapshotHash: String,
+        inputs: List<EvidenceInput>,
+    ) {
+        val original = manifest(fixture)
+        val reasonsByPath = original.getValue("context").jsonArray.associate { entry ->
+            val value = entry.jsonObject
+            value.getValue("path").jsonPrimitive.content to value.getValue("reason").jsonPrimitive.content
+        }
+        val revision = buildJsonObject {
+            put("commitId", JsonPrimitive(commitId))
+            put("changedPaths", JsonArray(changedPaths.sorted().map { JsonPrimitive(it) }))
+            put("snapshotHash", JsonPrimitive(snapshotHash))
+        }
+        val context = JsonArray(inputs.map { input ->
+            buildJsonObject {
+                put("path", JsonPrimitive(input.path))
+                put("hash", JsonPrimitive(input.hash.value))
+                put("reason", JsonPrimitive(reasonsByPath.getValue(input.path)))
+            }
+        })
+        val rewritten = JsonObject(original + mapOf("revision" to revision, "context" to context))
+        manifestPath(fixture).writeText(rewritten.toString() + "\n")
+    }
+
     private fun manifest(fixture: CliTestFixture) =
         Json.parseToJsonElement(manifestPath(fixture).readText()).jsonObject
 
@@ -497,4 +565,6 @@ class SubmissionWorkflowAcceptanceTest {
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
         .digest(bytes)
         .joinToString("") { "%02x".format(it) }
+
+    private fun <T> assertSuccess(result: SddResult<T>): T = (result as SddResult.Success).value
 }

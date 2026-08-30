@@ -95,6 +95,19 @@ internal class SubmissionWorkflow(
                 FeatureWorkflow.id,
                 FeatureWorkflow.VERSION,
             )
+            val recordFingerprint = fingerprintFrom(record)
+            val persistedAttempt = persistedState?.attempts?.singleOrNull { it.executionId == executionId }
+            if (persistedAttempt != null && hasAuthoritativeBindingMismatch(
+                    persistedAttempt.fingerprint,
+                    recordFingerprint,
+                )
+            ) {
+                return@withLock failure(
+                    FailureCode.RUNTIME_CONFLICT,
+                    "Execution '${executionId.value}' manifest conflicts with its persisted attempt fingerprint",
+                )
+            }
+            val transitionFingerprint = persistedAttempt?.fingerprint ?: recordFingerprint
 
             val receiptResult = submissions.submit(root, executionId, resultFile)
             if (receiptResult is SddResult.Failure) return@withLock receiptResult
@@ -144,17 +157,10 @@ internal class SubmissionWorkflow(
                 if (saved is SddResult.Failure) return@withLock saved
             }
 
-            val fingerprint = fingerprintFrom(record)
-            val existingAttempt = state.attempts.firstOrNull { it.executionId == executionId }
-            val recoveredState = if (existingAttempt != null && existingAttempt.fingerprint != fingerprint) {
-                state.copy(attempts = state.attempts.filterNot { it.executionId == executionId })
-            } else {
-                state
-            }
             val updated = updater.gateEvaluated(
-                state = recoveredState,
+                state = state,
                 executionId = executionId,
-                fingerprint = fingerprint,
+                fingerprint = transitionFingerprint,
                 stage = FeatureWorkflow.stageId,
                 actionIndex = 0,
                 evaluation = evaluation,
@@ -176,6 +182,16 @@ internal class SubmissionWorkflow(
         repositorySnapshotHash = record.revision.snapshotHash,
         openSpecInputs = record.contextInputs,
     )
+
+    private fun hasAuthoritativeBindingMismatch(
+        persisted: ExecutionFingerprint,
+        record: ExecutionFingerprint,
+    ): Boolean = persisted.workflowId != record.workflowId ||
+        persisted.roleId != record.roleId ||
+        persisted.roleVersion != record.roleVersion ||
+        persisted.repositoryCommitId != record.repositoryCommitId ||
+        persisted.repositorySnapshotHash != record.repositorySnapshotHash ||
+        persisted.openSpecInputs != record.openSpecInputs
 
     private fun isEligibleSubmissionTarget(state: ChangeWorkflowState, executionId: ExecutionId): Boolean {
         val attempt = state.attempts.singleOrNull { it.executionId == executionId } ?: return false
