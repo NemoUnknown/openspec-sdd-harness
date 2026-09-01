@@ -9,10 +9,15 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -38,6 +43,21 @@ class AgentCliDetectorTest {
         assertEquals(first.resolve("fixture").toRealPath(), result.executable)
         assertEquals("fixture 1.2.3", result.version)
         assertEquals(14, result.capturedBytes)
+    }
+
+    @Test
+    fun `prefers the first executable name before applying PATH order`() {
+        val earlier = executableDirectory("earlier-alternate", "fixture-alt")
+        val later = executableDirectory("later-preferred", "fixture")
+        val detector = AgentCliDetector(
+            path = listOf(earlier, later).joinToString(File.pathSeparator),
+            probe = FakeProbe.success("fixture 1.2.3\n"),
+        )
+
+        val result = detector.detect(provider)
+
+        assertEquals(AgentCliDetectionStatus.AVAILABLE, result.status)
+        assertEquals(later.resolve("fixture").toRealPath(), result.executable)
     }
 
     @Test
@@ -135,23 +155,83 @@ class ProcessAgentCliProbeTest {
     }
 
     @Test
-    fun `forcibly terminates a timed-out probe`() {
+    fun `forcibly terminates a timed-out process and bounds inherited output cleanup`() {
+        val parentPidFile = Files.createTempFile("agent-cli-parent-", ".pid")
+        val descendantPidFile = Files.createTempFile("agent-cli-descendant-", ".pid")
+        val executor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "agent-cli-probe-test").apply { isDaemon = true }
+        }
         val startedAt = System.nanoTime()
+        val future = executor.submit<ProbeOutcome> {
+            ProcessAgentCliProbe(Duration.ofSeconds(1), 65_536).run(
+                java,
+                fixtureArguments("slow", parentPidFile.toString(), descendantPidFile.toString()),
+            )
+        }
 
-        val outcome = ProcessAgentCliProbe(Duration.ofMillis(250), 65_536)
-            .run(java, fixtureArguments("slow"))
-
-        val elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000
-        assertIs<ProbeOutcome.TimedOut>(outcome)
-        assertTrue(elapsedMillis < 5_000, "Timed-out probe cleanup took ${elapsedMillis}ms")
+        try {
+            val parentPid = assertNotNull(
+                awaitProcessId(parentPidFile),
+                "Fixture parent did not become ready by publishing its PID",
+            )
+            assertNotNull(
+                awaitProcessId(descendantPidFile),
+                "Fixture descendant did not become ready by publishing its PID",
+            )
+            val outcome = try {
+                future.get(5, TimeUnit.SECONDS)
+            } catch (_: TimeoutException) {
+                null
+            }
+            val elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000
+            assertNotNull(outcome, "Timed-out probe cleanup retained inherited output after ${elapsedMillis}ms")
+            assertIs<ProbeOutcome.TimedOut>(outcome)
+            assertFalse(isProcessAlive(parentPid), "Timed-out fixture parent $parentPid is still alive")
+            assertTrue(elapsedMillis < 5_000, "Timed-out probe cleanup took ${elapsedMillis}ms")
+        } finally {
+            destroyFixtureProcess(descendantPidFile)
+            destroyFixtureProcess(parentPidFile)
+            future.cancel(true)
+            executor.shutdownNow()
+            executor.awaitTermination(5, TimeUnit.SECONDS)
+        }
     }
 
-    private fun fixtureArguments(mode: String): List<String> = listOf(
+    private fun fixtureArguments(mode: String, vararg extraArguments: String): List<String> = listOf(
         "-cp",
         System.getProperty("java.class.path"),
         ProbeFixtureMain::class.qualifiedName!!,
         mode,
-    )
+    ) + extraArguments
+
+    private fun awaitProcessId(path: Path): Long? {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+        while (System.nanoTime() < deadline) {
+            readProcessId(path)?.let { return it }
+            Thread.sleep(10)
+        }
+        return readProcessId(path)
+    }
+
+    private fun readProcessId(path: Path): Long? = runCatching {
+        Files.readString(path).trim().takeIf(String::isNotEmpty)?.toLong()
+    }.getOrNull()
+
+    private fun isProcessAlive(pid: Long): Boolean = ProcessHandle.of(pid)
+        .map(ProcessHandle::isAlive)
+        .orElse(false)
+
+    private fun destroyFixtureProcess(pidFile: Path) {
+        val pid = awaitProcessId(pidFile) ?: return
+        ProcessHandle.of(pid).ifPresent { handle ->
+            if (handle.isAlive) handle.destroyForcibly()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            while (handle.isAlive && System.nanoTime() < deadline) {
+                Thread.sleep(10)
+            }
+            check(!handle.isAlive) { "Fixture process $pid survived test cleanup" }
+        }
+    }
 }
 
 private fun fixtureProvider(

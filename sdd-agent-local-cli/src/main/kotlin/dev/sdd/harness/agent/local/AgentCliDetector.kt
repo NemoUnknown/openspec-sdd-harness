@@ -8,7 +8,9 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlin.concurrent.thread
 import kotlin.math.min
 
@@ -72,8 +74,8 @@ internal fun locateExecutable(
     executableNames: List<String>,
     path: String = System.getenv("PATH").orEmpty(),
 ): Path? {
-    for (directory in path.split(File.pathSeparator)) {
-        for (executableName in executableNames) {
+    for (executableName in executableNames) {
+        for (directory in path.split(File.pathSeparator)) {
             val candidate = runCatching {
                 Path.of(directory).resolve(executableName).normalize()
             }.getOrNull() ?: continue
@@ -108,7 +110,7 @@ internal class ProcessAgentCliProbe(
         runCatching { process.outputStream.close() }
         val reader = BoundedOutputReader(process.inputStream, maxBytes)
         val readerThread = thread(start = true, isDaemon = true, name = "agent-cli-probe-output") {
-            reader.readFully()
+            runCatching { reader.readFully() }
         }
 
         val completed = try {
@@ -130,23 +132,56 @@ internal class ProcessAgentCliProbe(
     }
 
     private fun terminate(process: Process, readerThread: Thread) {
+        val descendants = runCatching {
+            process.descendants().use { stream -> stream.toList().asReversed() }
+        }.getOrDefault(emptyList())
+        descendants.forEach { descendant -> descendant.destroyForcibly() }
         process.destroyForcibly()
-        waitForUninterruptibly(process)
-        joinUninterruptibly(readerThread)
+        val terminationDeadline = System.nanoTime() + CLEANUP_WAIT_NANOS
+        var interrupted = waitForUntil(process, terminationDeadline)
+        descendants.forEach { descendant ->
+            interrupted = waitForUntil(descendant, terminationDeadline) || interrupted
+        }
+        interrupted = joinUntil(readerThread, terminationDeadline) || interrupted
+        if (readerThread.isAlive) {
+            runCatching { process.inputStream.close() }
+            interrupted = joinUntil(readerThread, System.nanoTime() + READER_CLOSE_WAIT_NANOS) || interrupted
+        }
         closeProcessStreams(process)
+        if (interrupted) Thread.currentThread().interrupt()
     }
 
-    private fun waitForUninterruptibly(process: Process) {
+    private fun waitForUntil(process: Process, deadlineNanos: Long): Boolean {
         var interrupted = false
-        while (true) {
+        while (process.isAlive) {
+            val remaining = deadlineNanos - System.nanoTime()
+            if (remaining <= 0) break
             try {
-                process.waitFor()
-                break
+                if (process.waitFor(remaining, TimeUnit.NANOSECONDS)) break
             } catch (_: InterruptedException) {
                 interrupted = true
             }
         }
-        if (interrupted) Thread.currentThread().interrupt()
+        return interrupted
+    }
+
+    private fun waitForUntil(process: ProcessHandle, deadlineNanos: Long): Boolean {
+        var interrupted = false
+        while (process.isAlive) {
+            val remaining = deadlineNanos - System.nanoTime()
+            if (remaining <= 0) break
+            try {
+                process.onExit().get(remaining, TimeUnit.NANOSECONDS)
+                break
+            } catch (_: InterruptedException) {
+                interrupted = true
+            } catch (_: TimeoutException) {
+                break
+            } catch (_: ExecutionException) {
+                break
+            }
+        }
+        return interrupted
     }
 
     private fun joinUninterruptibly(readerThread: Thread) {
@@ -161,10 +196,32 @@ internal class ProcessAgentCliProbe(
         if (interrupted) Thread.currentThread().interrupt()
     }
 
+    private fun joinUntil(readerThread: Thread, deadlineNanos: Long): Boolean {
+        var interrupted = false
+        while (readerThread.isAlive) {
+            val remaining = deadlineNanos - System.nanoTime()
+            if (remaining <= 0) break
+            try {
+                readerThread.join(
+                    TimeUnit.NANOSECONDS.toMillis(remaining),
+                    (remaining % TimeUnit.MILLISECONDS.toNanos(1)).toInt(),
+                )
+            } catch (_: InterruptedException) {
+                interrupted = true
+            }
+        }
+        return interrupted
+    }
+
     private fun closeProcessStreams(process: Process) {
         runCatching { process.inputStream.close() }
         runCatching { process.errorStream.close() }
         runCatching { process.outputStream.close() }
+    }
+
+    private companion object {
+        val CLEANUP_WAIT_NANOS: Long = TimeUnit.SECONDS.toNanos(2)
+        val READER_CLOSE_WAIT_NANOS: Long = TimeUnit.SECONDS.toNanos(1)
     }
 }
 
