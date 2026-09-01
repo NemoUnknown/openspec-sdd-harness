@@ -2,6 +2,16 @@
 
 This log records the focused command and intended failure observed before each production behavior, followed by its GREEN verification.
 
+## Shell-free local CLI agent detection
+
+- RED: parent-performed `GRADLE_USER_HOME="/Users/ivankuznecov/Documents/Codex/2026-08-28/referenced-chatgpt-conversation-this-is-an/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-agent-local-cli:test --tests '*AgentCliDetectorTest*'` exited `1` with `BUILD FAILED in 32s` and 10 actionable tasks (1 executed, 9 up-to-date).
+- Observed: `:sdd-agent-local-cli:compileTestKotlin` failed on the intended unresolved production symbols `AgentCliDetector`, `AgentCliDetectionStatus`, `AgentCliProbe`, `ProbeOutcome`, and `ProcessAgentCliProbe`; remaining diagnostics were derivative inference/member errors. Task 1 contracts compiled and no production detector existed.
+- Expected reason: shell-free PATH lookup, typed detection records, bounded merged-output probing, and timeout cleanup had not been implemented.
+- GREEN (focused): the same parent-performed focused command exited `0` with `BUILD SUCCESSFUL in 37s` and 12 actionable tasks (4 executed, 8 up-to-date); the configuration cache was reused.
+- GREEN (complete module): parent-performed `GRADLE_USER_HOME="/Users/ivankuznecov/Documents/Codex/2026-08-28/referenced-chatgpt-conversation-this-is-an/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-agent-local-cli:test` exited `0` with `BUILD SUCCESSFUL in 21s` and 12 actionable tasks (1 executed, 11 up-to-date).
+- GREEN (repository): parent-performed `GRADLE_USER_HOME="/Users/ivankuznecov/Documents/Codex/2026-08-28/referenced-chatgpt-conversation-this-is-an/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false test` exited `0` with `BUILD SUCCESSFUL in 13s`; all 34 actionable tasks were up-to-date and no failures were reported.
+- Execution note: all Gradle evidence used the parent-permitted route and the shared cache because the implementer sandbox cannot open Gradle's local lock coordination socket.
+
 ## Generic execution reads and recoverable submissions
 
 - RED: `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-agent-generic:test --tests '*GenericExecutionReaderTest*' --tests '*GenericSubmissionServiceTest*'`
