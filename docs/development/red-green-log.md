@@ -293,3 +293,13 @@ This log records the focused command and intended failure observed before each p
 - GREEN (authoritative affected modules): parent-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-core:test :sdd-agent-generic:test :sdd-openspec:test :sdd-vcs-git:test :sdd-cli:test` exited `0` with `BUILD SUCCESSFUL in 40s`; 28 actionable tasks (1 executed, 27 up-to-date).
 - GREEN (authoritative clean check): fresh parent-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false clean check` exited `0` with `BUILD SUCCESSFUL in 29s`; 39 actionable tasks (20 executed, 19 from cache).
 - Whitespace verification: parent-performed `git diff --check` exited `0` with no output.
+
+## Repository-local CLI agent integration
+
+- RED: `GRADLE_USER_HOME="/Users/ivankuznecov/Documents/Codex/2026-08-28/referenced-chatgpt-conversation-this-is-an/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-agent-local-cli:test --tests '*AgentProjectIntegrationContractTest*'`
+- Observed: parent-performed focused run exited `1` after 41s at `:sdd-agent-local-cli:compileTestKotlin`, with 10 actionable tasks (2 executed, 8 up-to-date). The expected unresolved `AgentCliDetectionSpec`, `AgentProjectIntegrationProvider`, `AgentSkillContract`, and `GeneratedAgentFile` references failed; remaining diagnostics were only downstream inference/member errors.
+- Expected reason: the neutral project-integration contract types had not yet been declared in `sdd-agent-api`.
+- GREEN: `GRADLE_USER_HOME="/Users/ivankuznecov/Documents/Codex/2026-08-28/referenced-chatgpt-conversation-this-is-an/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-agent-api:test :sdd-core:test :sdd-agent-local-cli:test --tests '*AgentProjectIntegrationContractTest*'`
+- Observed: parent-performed combined run exited `0` with `BUILD SUCCESSFUL in 42s`, 13 actionable tasks (10 executed, 3 up-to-date), and no failures or warnings beyond normal `NO-SOURCE`/`UP-TO-DATE` lines.
+- Full suite: `GRADLE_USER_HOME="/Users/ivankuznecov/Documents/Codex/2026-08-28/referenced-chatgpt-conversation-this-is-an/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false test`
+- Observed: parent-performed root suite exited `0` with `BUILD SUCCESSFUL in 1m 38s`, 33 actionable tasks (16 executed, 17 up-to-date), and no failures.
