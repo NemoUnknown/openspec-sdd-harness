@@ -132,6 +132,67 @@ class AgentIntegrationServiceTest {
         }
     }
 
+    @Test
+    fun `harness command report uses the injected detector PATH`() {
+        val root = Files.createTempDirectory("agent-integration-injected-path-")
+        val executableDirectory = Files.createTempDirectory("agent-integration-detector-path-")
+        val claude = Files.writeString(executableDirectory.resolve("claude"), "fixture")
+        val sdd = Files.writeString(executableDirectory.resolve("sdd"), "fixture")
+        check(claude.toFile().setExecutable(true)) { "Could not mark $claude executable" }
+        check(sdd.toFile().setExecutable(true)) { "Could not mark $sdd executable" }
+        val service = AgentIntegrationService(
+            providers = BuiltInAgentProviders.all(),
+            detector = AgentCliDetector(executableDirectory.toString(), SuccessfulProbe),
+            files = ContainedIntegrationFiles(),
+        )
+
+        val result = assertIs<SddResult.Success<AgentIntegrationReport>>(service.initialize(root))
+
+        assertEquals(HarnessCommandStatus.AVAILABLE_FROM_PATH, result.value.harnessCommandStatus)
+        assertEquals(sdd.toRealPath(), result.value.harnessCommandPath)
+    }
+
+    @Test
+    fun `generated-file leaf symbolic link is rejected before any integration file write`() {
+        val root = Files.createTempDirectory("agent-integration-leaf-link-")
+        val outsideTarget = Files.createTempFile("agent-integration-outside-leaf-", ".md")
+        Files.writeString(outsideTarget, "outside leaf bytes\n")
+        val generatedLeaf = root.resolve(".claude/skills/sdd-feature/SKILL.md")
+        Files.createDirectories(generatedLeaf.parent)
+        Files.createSymbolicLink(generatedLeaf, outsideTarget)
+        val before = snapshotEveryEntry(root)
+        val service = serviceWithAvailableExecutables("claude")
+
+        val result = service.initialize(root)
+
+        val failure = assertIs<SddResult.Failure>(result)
+        assertEquals(FailureCode.IO_FAILURE, failure.failure.code)
+        assertEquals(before, snapshotEveryEntry(root))
+        assertContentEquals("outside leaf bytes\n".encodeToByteArray(), Files.readAllBytes(outsideTarget))
+        assertFalse(Files.exists(root.resolve(".sdd"), LinkOption.NOFOLLOW_LINKS))
+    }
+
+    @Test
+    fun `escaping existing ancestor symbolic link is rejected before any integration file write`() {
+        val root = Files.createTempDirectory("agent-integration-ancestor-link-")
+        val outsideDirectory = Files.createTempDirectory("agent-integration-outside-ancestor-")
+        val outsideTarget = outsideDirectory.resolve("sdd-feature/SKILL.md")
+        Files.createDirectories(outsideTarget.parent)
+        Files.writeString(outsideTarget, "outside ancestor bytes\n")
+        Files.createDirectories(root.resolve(".claude"))
+        Files.createSymbolicLink(root.resolve(".claude/skills"), outsideDirectory)
+        val before = snapshotEveryEntry(root)
+        val service = serviceWithAvailableExecutables("claude")
+
+        val result = service.initialize(root)
+
+        val failure = assertIs<SddResult.Failure>(result)
+        assertEquals(FailureCode.IO_FAILURE, failure.failure.code)
+        assertEquals(before, snapshotEveryEntry(root))
+        assertContentEquals("outside ancestor bytes\n".encodeToByteArray(), Files.readAllBytes(outsideTarget))
+        assertFalse(Files.exists(root.resolve(".sdd"), LinkOption.NOFOLLOW_LINKS))
+    }
+
     private fun serviceWithAvailableExecutables(vararg executableNames: String): AgentIntegrationService =
         AgentIntegrationService(
             providers = BuiltInAgentProviders.all(),

@@ -96,7 +96,7 @@ public class AgentIntegrationService internal constructor(
         configuredProviderIds: Set<AgentId>,
         changedFiles: List<Path>,
     ): AgentIntegrationReport {
-        val harnessCommandPath = locateExecutable(listOf("sdd"))
+        val harnessCommandPath = detector.locateOnPath(listOf("sdd"))
         return AgentIntegrationReport(
             formatVersion = 1,
             generatorVersion = "1",

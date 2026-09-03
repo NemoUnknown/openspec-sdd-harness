@@ -11,6 +11,15 @@ This log records the focused command and intended failure observed before each p
 - GREEN (complete module): parent-performed `GRADLE_USER_HOME="/Users/ivankuznecov/Documents/Codex/2026-08-28/referenced-chatgpt-conversation-this-is-an/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-agent-local-cli:test` exited `0` with `BUILD SUCCESSFUL in 17s` and 12 actionable tasks (1 executed, 11 up-to-date); no failures were reported.
 - GREEN (repository): parent-performed `GRADLE_USER_HOME="/Users/ivankuznecov/Documents/Codex/2026-08-28/referenced-chatgpt-conversation-this-is-an/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false test` exited `0` with `BUILD SUCCESSFUL in 12s` and 34 actionable tasks (all up-to-date); no failures were reported.
 
+### Fix round 1: injected detector PATH in harness reporting
+
+- RED: controller-performed focused `AgentIntegrationServiceTest` run for the injected-PATH harness report and the two symlink scenarios exited `1` with `BUILD FAILED in 37s`; 3 tests completed and exactly 1 failed: `harness command report uses the injected detector PATH()`.
+- Observed: the report looked up `sdd` using the ambient process PATH instead of the detector's injected PATH, so it returned a missing or unrelated path rather than the fixture executable.
+- Coverage note: the leaf-symlink and escaping-ancestor-symlink tests passed during this RED run. They exercise existing rejection-before-write behavior and were retained as safety coverage; no containment production behavior changed in this fix.
+- GREEN (focused): controller-performed rerun of the same three tests exited `0` with `BUILD SUCCESSFUL in 31s` and 12 actionable tasks (4 executed, 8 up-to-date).
+- GREEN (complete module): controller-performed `:sdd-agent-local-cli:test` exited `0` with `BUILD SUCCESSFUL in 15s` and 12 actionable tasks (1 executed, 11 up-to-date).
+- GREEN (repository): controller-performed `test` exited `0` with `BUILD SUCCESSFUL in 11s` and 34 actionable tasks (all up-to-date).
+
 ## Deterministic repository-local agent projections
 
 - RED: parent-performed `GRADLE_USER_HOME="/Users/ivankuznecov/Documents/Codex/2026-08-28/referenced-chatgpt-conversation-this-is-an/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-agent-local-cli:test --tests '*BuiltInAgentProvidersTest*' --tests '*AgentIntegrationPlanTest*'` exited `1` with `BUILD FAILED in 32s` and 11 actionable tasks (1 executed, 10 up-to-date).

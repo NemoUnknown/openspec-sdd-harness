@@ -44,7 +44,7 @@ public class AgentCliDetector internal constructor(
     )
 
     public fun detect(provider: AgentProjectIntegrationProvider): AgentCliDetection {
-        val executable = locateExecutable(provider.detection.executableNames, path)
+        val executable = locateOnPath(provider.detection.executableNames)
             ?: return AgentCliDetection(provider.id, AgentCliDetectionStatus.MISSING)
 
         return when (val outcome = probe.run(executable, provider.detection.versionArguments)) {
@@ -68,6 +68,9 @@ public class AgentCliDetector internal constructor(
             )
         }
     }
+
+    internal fun locateOnPath(executableNames: List<String>): Path? =
+        locateExecutable(executableNames, path)
 }
 
 internal fun locateExecutable(
