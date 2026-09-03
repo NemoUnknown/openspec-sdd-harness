@@ -352,3 +352,11 @@ This log records the focused command and intended failure observed before each p
 - Observed: parent-performed combined run exited `0` with `BUILD SUCCESSFUL in 42s`, 13 actionable tasks (10 executed, 3 up-to-date), and no failures or warnings beyond normal `NO-SOURCE`/`UP-TO-DATE` lines.
 - Full suite: `GRADLE_USER_HOME="/Users/ivankuznecov/Documents/Codex/2026-08-28/referenced-chatgpt-conversation-this-is-an/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false test`
 - Observed: parent-performed root suite exited `0` with `BUILD SUCCESSFUL in 1m 38s`, 33 actionable tasks (16 executed, 17 up-to-date), and no failures.
+
+### Task 5: safe integration ownership and diagnostics
+
+- RED: `GRADLE_USER_HOME="/Users/ivankuznecov/Documents/Codex/2026-08-28/referenced-chatgpt-conversation-this-is-an/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-agent-local-cli:test --tests '*AgentIntegrationSafetyTest*' --tests '*AgentDoctorTest*'`
+- Observed: controller-performed focused run exited `1` with `BUILD FAILED in 39s`; production and test compilation succeeded, 23 tests completed, and 18 behavioral assertions failed. `check` and `doctor` were Task 4 placeholders, and the initialization path lacked complete preflight validation.
+- GREEN (focused): the same controller-performed command exited `0` with `BUILD SUCCESSFUL in 36s` and 12 actionable tasks (3 executed, 9 up-to-date); all 23 safety and doctor scenarios passed.
+- GREEN (dependent API/module): `GRADLE_USER_HOME="/Users/ivankuznecov/Documents/Codex/2026-08-28/referenced-chatgpt-conversation-this-is-an/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-agent-api:test :sdd-agent-local-cli:test` exited `0` with `BUILD SUCCESSFUL in 27s` and 12 actionable tasks (1 executed, 11 up-to-date).
+- Execution note: the implementer sandbox could not create Gradle's local file-lock coordination socket (`java.net.SocketException: Operation not permitted`); the controller performed the recorded RED/GREEN runs.
