@@ -33,3 +33,10 @@
 - GREEN (focused): controller-performed safety/doctor verification exited `0` with `BUILD SUCCESSFUL in 40s` and 12 actionable tasks (4 executed, 8 up-to-date). All 28 scenarios passed.
 - GREEN (dependent API/module): controller-performed `:sdd-agent-api:test :sdd-agent-local-cli:test` exited `0` with `BUILD SUCCESSFUL in 23s` and 12 actionable tasks (1 executed, 11 up-to-date).
 - Fix: manifest path/provider ownership is structurally validated independently from recorded hashes. Current bytes matching the recorded hash are safe upgrade candidates; locally modified bytes conflict under plain init. Check/doctor report current generated drift, and force uses the recorded provider set only.
+
+## Fix round 2: stale recorded hashes
+
+- RED: controller-performed focused verification exited `1` with `BUILD FAILED in 37s`; 29 tests completed and exactly the stale-recorded-hash regression failed. Structurally valid ownership with current file bytes and a stale recorded SHA-256 was reported as synchronized rather than repairable drift.
+- GREEN (focused): controller-performed safety/doctor verification exited `0` with `BUILD SUCCESSFUL in 36s`; all 29 scenarios passed with 12 actionable tasks (3 executed, 9 up-to-date).
+- GREEN (dependent API/module): controller-performed `:sdd-agent-api:test :sdd-agent-local-cli:test` exited `0` with `BUILD SUCCESSFUL in 24s` and 12 actionable tasks (1 executed, 11 up-to-date).
+- Fix: read-only inspection compares each owned file against both the current deterministic bytes and its recorded hash, emitting each stable plan path once when either comparison drifts.

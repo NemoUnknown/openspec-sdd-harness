@@ -428,6 +428,28 @@ class AgentIntegrationSafetyTest {
         assertEquals(beforeDiagnostics, snapshotEveryEntry(root))
     }
 
+    @Test
+    fun `check and doctor report stale recorded hashes as repairable drift without mutation`() {
+        val root = Files.createTempDirectory("agent-stale-recorded-hash-")
+        val service = serviceWithAvailableExecutables("claude")
+        assertIs<SddResult.Success<AgentIntegrationReport>>(service.initialize(root))
+        rewriteManifest(root) { manifest ->
+            manifest.copy(contract = manifest.contract.copy(sha256 = "a".repeat(64)))
+        }
+        val beforeDiagnostics = snapshotEveryEntry(root)
+
+        val check = assertIs<SddResult.Failure>(service.check(root))
+        val doctor = assertIs<SddResult.Success<AgentIntegrationReport>>(service.doctor(root)).value
+
+        assertEquals(FailureCode.INTEGRATION_DRIFT, check.failure.code)
+        assertEquals("sdd init --force", doctor.correctiveCommand)
+        assertTrue(
+            Path.of(".sdd/skills/sdd-feature.md") in doctor.drift ||
+                Path.of(".sdd/agent-integration.json") in doctor.drift,
+        )
+        assertEquals(beforeDiagnostics, snapshotEveryEntry(root))
+    }
+
     private fun rewriteManifest(
         root: Path,
         transform: (AgentIntegrationManifestJson) -> AgentIntegrationManifestJson,

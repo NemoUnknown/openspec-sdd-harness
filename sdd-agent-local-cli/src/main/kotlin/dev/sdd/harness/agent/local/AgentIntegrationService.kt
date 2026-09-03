@@ -176,7 +176,13 @@ public class AgentIntegrationService internal constructor(
                         val drift = when (val read = readPlanFiles(root, verified.value.plan)) {
                             is SddResult.Failure -> return read
                             is SddResult.Success -> verified.value.plan.files.filter { it.relativePath != MANIFEST_PATH }
-                                .filter { file -> read.value.getValue(file.relativePath)?.contentEquals(file.content) != true }
+                                .filter { file ->
+                                    val existing = read.value.getValue(file.relativePath)
+                                    val matchesCurrent = existing?.contentEquals(file.content) == true
+                                    val matchesRecorded = existing != null &&
+                                        sha256(existing) == verified.value.recordedHashes[file.relativePath]
+                                    !matchesCurrent || !matchesRecorded
+                                }
                                 .map { it.relativePath }
                         }
                         SddResult.Success(
