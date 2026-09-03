@@ -1,0 +1,210 @@
+package dev.sdd.harness.agent.local
+
+import dev.sdd.harness.core.error.FailureCode
+import dev.sdd.harness.core.error.SddFailure
+import dev.sdd.harness.core.error.SddResult
+import dev.sdd.harness.core.id.AgentId
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.attribute.BasicFileAttributes
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class AgentIntegrationServiceTest {
+    @Test
+    fun `first initialization writes only the available Claude projection and manifest`() {
+        val root = Files.createTempDirectory("agent-integration-first-")
+        val providers = BuiltInAgentProviders.all()
+        val claude = providers.single { it.id == AgentId("claude-code") }
+        val service = serviceWithAvailableExecutables("claude")
+
+        val result = service.initialize(root)
+
+        assertIs<SddResult.Success<AgentIntegrationReport>>(result)
+        val plan = AgentIntegrationPlan.create("sdd", listOf(claude))
+        assertContentEquals(
+            plan.files.single { it.relativePath == Path.of(".sdd/skills/sdd-feature.md") }.content,
+            Files.readAllBytes(root.resolve(".sdd/skills/sdd-feature.md")),
+        )
+        assertContentEquals(
+            plan.files.single { it.relativePath == Path.of(".claude/skills/sdd-feature/SKILL.md") }.content,
+            Files.readAllBytes(root.resolve(".claude/skills/sdd-feature/SKILL.md")),
+        )
+        assertContentEquals(plan.manifestBytes, Files.readAllBytes(root.resolve(".sdd/agent-integration.json")))
+        assertFalse(Files.exists(root.resolve(".qwen"), LinkOption.NOFOLLOW_LINKS))
+    }
+
+    @Test
+    fun `detected providers are written in sorted manifest order`() {
+        val root = Files.createTempDirectory("agent-integration-both-")
+        val service = serviceWithAvailableExecutables("qwen", "claude")
+
+        val result = service.initialize(root)
+
+        assertIs<SddResult.Success<AgentIntegrationReport>>(result)
+        val manifest = AgentIntegrationJson.decodeManifest(
+            Files.readAllBytes(root.resolve(".sdd/agent-integration.json")),
+        )
+        assertEquals(listOf("claude-code", "qwen-code"), manifest.providers.map { it.id })
+        assertTrue(Files.isRegularFile(root.resolve(".claude/skills/sdd-feature/SKILL.md")))
+        assertTrue(Files.isRegularFile(root.resolve(".qwen/skills/sdd-feature/SKILL.md")))
+    }
+
+    @Test
+    fun `repeated initialization leaves every repository entry unchanged`() {
+        val root = Files.createTempDirectory("agent-integration-repeat-")
+        val service = serviceWithAvailableExecutables("claude", "qwen")
+
+        assertIs<SddResult.Success<AgentIntegrationReport>>(service.initialize(root))
+        val before = snapshotEveryEntry(root)
+
+        val second = service.initialize(root)
+
+        assertIs<SddResult.Success<AgentIntegrationReport>>(second)
+        assertEquals(before, snapshotEveryEntry(root))
+    }
+
+    @Test
+    fun `manifest installation failure leaves no manifest behind`() {
+        val root = Files.createTempDirectory("agent-integration-manifest-failure-")
+        val service = AgentIntegrationService(
+            providers = BuiltInAgentProviders.all(),
+            detector = detectorWithAvailableExecutables("claude"),
+            files = FailBeforeManifestFileAccess(ContainedIntegrationFiles()),
+        )
+
+        val result = service.initialize(root)
+
+        val failure = assertIs<SddResult.Failure>(result)
+        assertEquals(FailureCode.IO_FAILURE, failure.failure.code)
+        assertFalse(Files.exists(root.resolve(".sdd/agent-integration.json"), LinkOption.NOFOLLOW_LINKS))
+        assertTrue(Files.isRegularFile(root.resolve(".sdd/skills/sdd-feature.md")))
+        assertTrue(Files.isRegularFile(root.resolve(".claude/skills/sdd-feature/SKILL.md")))
+    }
+
+    @Test
+    fun `no supported agent leaves no integration entries`() {
+        val root = Files.createTempDirectory("agent-integration-none-")
+        val emptyPath = Files.createTempDirectory("agent-integration-empty-path-")
+        val service = AgentIntegrationService(
+            providers = BuiltInAgentProviders.all(),
+            detector = AgentCliDetector(emptyPath.toString(), SuccessfulProbe),
+            files = ContainedIntegrationFiles(),
+        )
+
+        val result = service.initialize(root)
+
+        val failure = assertIs<SddResult.Failure>(result)
+        assertEquals(FailureCode.NO_SUPPORTED_AGENT_FOUND, failure.failure.code)
+        assertFalse(Files.exists(root.resolve(".sdd"), LinkOption.NOFOLLOW_LINKS))
+        assertFalse(Files.exists(root.resolve(".claude"), LinkOption.NOFOLLOW_LINKS))
+        assertFalse(Files.exists(root.resolve(".qwen"), LinkOption.NOFOLLOW_LINKS))
+    }
+
+    @Test
+    fun `atomic move unsupported preserves the old target and removes its temporary sibling`() {
+        val root = Files.createTempDirectory("agent-integration-atomic-move-")
+        val relativePath = Path.of(".sdd/skills/sdd-feature.md")
+        val target = root.resolve(relativePath)
+        Files.createDirectories(target.parent)
+        Files.writeString(target, "old bytes\n")
+        val files = ContainedIntegrationFiles { temporary, destination, _ ->
+            throw AtomicMoveNotSupportedException(
+                temporary.toString(),
+                destination.toString(),
+                "simulated unsupported atomic move",
+            )
+        }
+
+        val result = files.install(root, relativePath, "new bytes\n".encodeToByteArray(), replace = true)
+
+        val failure = assertIs<SddResult.Failure>(result)
+        assertEquals(FailureCode.IO_FAILURE, failure.failure.code)
+        assertContentEquals("old bytes\n".encodeToByteArray(), Files.readAllBytes(target))
+        Files.list(target.parent).use { entries ->
+            assertEquals(listOf(target.fileName.toString()), entries.map { it.fileName.toString() }.sorted().toList())
+        }
+    }
+
+    private fun serviceWithAvailableExecutables(vararg executableNames: String): AgentIntegrationService =
+        AgentIntegrationService(
+            providers = BuiltInAgentProviders.all(),
+            detector = detectorWithAvailableExecutables(*executableNames),
+            files = ContainedIntegrationFiles(),
+        )
+
+    private fun detectorWithAvailableExecutables(vararg executableNames: String): AgentCliDetector {
+        val directory = Files.createTempDirectory("agent-integration-executables-")
+        executableNames.forEach { name ->
+            val executable = Files.writeString(directory.resolve(name), "fixture")
+            check(executable.toFile().setExecutable(true)) { "Could not mark $executable executable" }
+        }
+        return AgentCliDetector(directory.toString(), SuccessfulProbe)
+    }
+
+    private data class EntrySnapshot(
+        val relativePath: String,
+        val kind: String,
+        val bytes: List<Byte>?,
+        val symlinkTarget: String?,
+        val modifiedMillis: Long,
+    )
+
+    private fun snapshotEveryEntry(root: Path): List<EntrySnapshot> {
+        if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS)) return emptyList()
+        return Files.walk(root).use { entries ->
+            entries
+                .filter { it != root }
+                .map { path ->
+                    val attributes = Files.readAttributes(
+                        path,
+                        BasicFileAttributes::class.java,
+                        LinkOption.NOFOLLOW_LINKS,
+                    )
+                    EntrySnapshot(
+                        relativePath = root.relativize(path).toString(),
+                        kind = when {
+                            attributes.isSymbolicLink -> "SYMLINK"
+                            attributes.isDirectory -> "DIRECTORY"
+                            attributes.isRegularFile -> "REGULAR"
+                            else -> "OTHER"
+                        },
+                        bytes = if (attributes.isRegularFile) Files.readAllBytes(path).toList() else null,
+                        symlinkTarget = if (attributes.isSymbolicLink) {
+                            Files.readSymbolicLink(path).toString()
+                        } else {
+                            null
+                        },
+                        modifiedMillis = attributes.lastModifiedTime().toMillis(),
+                    )
+                }
+                .sorted(compareBy(EntrySnapshot::relativePath))
+                .toList()
+        }
+    }
+
+    private class FailBeforeManifestFileAccess(
+        private val delegate: IntegrationFileAccess,
+    ) : IntegrationFileAccess {
+        override fun readContained(root: Path, relativePath: Path): SddResult<ByteArray?> =
+            delegate.readContained(root, relativePath)
+
+        override fun install(root: Path, relativePath: Path, content: ByteArray, replace: Boolean): SddResult<Unit> =
+            if (relativePath == Path.of(".sdd/agent-integration.json")) {
+                SddResult.Failure(SddFailure(FailureCode.IO_FAILURE, "simulated manifest interruption"))
+            } else {
+                delegate.install(root, relativePath, content, replace)
+            }
+    }
+
+    private object SuccessfulProbe : AgentCliProbe {
+        override fun run(executable: Path, arguments: List<String>): ProbeOutcome =
+            ProbeOutcome.Completed(0, "fixture 1.2.3\\n".encodeToByteArray(), truncated = false)
+    }
+}

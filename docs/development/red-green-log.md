@@ -2,6 +2,15 @@
 
 This log records the focused command and intended failure observed before each production behavior, followed by its GREEN verification.
 
+## Atomic repository-local agent integration installation
+
+- RED: parent-performed `GRADLE_USER_HOME="/Users/ivankuznecov/Documents/Codex/2026-08-28/referenced-chatgpt-conversation-this-is-an/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-agent-local-cli:test --tests '*AgentIntegrationServiceTest.first*' --tests '*AgentIntegrationServiceTest.detected*' --tests '*AgentIntegrationServiceTest.repeated*' --tests '*AgentIntegrationServiceTest.no supported*'` exited `1` with `BUILD FAILED in 31s` and 11 actionable tasks (1 executed, 10 up-to-date).
+- Observed: `:sdd-agent-local-cli:compileTestKotlin` failed on the intended absent service boundary: `AgentIntegrationService`, `AgentIntegrationReport`, `ContainedIntegrationFiles`, `IntegrationFileAccess`, and their `initialize`, `readContained`, and `install` methods. The remaining diagnostics were derivative.
+- Expected reason: no real-filesystem atomic integration service, public report/operations boundary, or contained file access implementation existed.
+- GREEN (focused): the same parent-performed command exited `0` with `BUILD SUCCESSFUL in 38s` and 12 actionable tasks (4 executed, 8 up-to-date); no diagnostics or test failures were reported.
+- GREEN (complete module): parent-performed `GRADLE_USER_HOME="/Users/ivankuznecov/Documents/Codex/2026-08-28/referenced-chatgpt-conversation-this-is-an/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-agent-local-cli:test` exited `0` with `BUILD SUCCESSFUL in 17s` and 12 actionable tasks (1 executed, 11 up-to-date); no failures were reported.
+- GREEN (repository): parent-performed `GRADLE_USER_HOME="/Users/ivankuznecov/Documents/Codex/2026-08-28/referenced-chatgpt-conversation-this-is-an/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false test` exited `0` with `BUILD SUCCESSFUL in 12s` and 34 actionable tasks (all up-to-date); no failures were reported.
+
 ## Deterministic repository-local agent projections
 
 - RED: parent-performed `GRADLE_USER_HOME="/Users/ivankuznecov/Documents/Codex/2026-08-28/referenced-chatgpt-conversation-this-is-an/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-agent-local-cli:test --tests '*BuiltInAgentProvidersTest*' --tests '*AgentIntegrationPlanTest*'` exited `1` with `BUILD FAILED in 32s` and 11 actionable tasks (1 executed, 10 up-to-date).
