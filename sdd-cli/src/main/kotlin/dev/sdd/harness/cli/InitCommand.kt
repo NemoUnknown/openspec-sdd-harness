@@ -22,7 +22,7 @@ public class InitCommand internal constructor(private val operations: AgentInteg
             InitMode.FORCE -> operations.initialize(root, force = true)
         }
     ) {
-        is SddResult.Failure -> renderFailure(result, err)
+        is SddResult.Failure -> renderFailure("init", result, CliOutputFormat.HUMAN, out, err)
         is SddResult.Success -> renderInitReport(mode, result.value, out)
     }
 }

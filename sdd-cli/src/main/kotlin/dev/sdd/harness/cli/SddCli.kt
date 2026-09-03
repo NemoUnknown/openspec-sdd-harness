@@ -10,26 +10,82 @@ public class SddCli(
     private val initCommand: InitCommand,
     private val doctorCommand: DoctorCommand,
 ) {
-    public fun run(arguments: List<String>, workingDirectory: Path, out: PrintStream, err: PrintStream): Int =
+    public fun run(arguments: List<String>, workingDirectory: Path, out: PrintStream, err: PrintStream): Int {
+        val (format, commandArguments) = if (arguments.take(2) == listOf("--format", "json")) {
+            CliOutputFormat.JSON to arguments.drop(2)
+        } else {
+            CliOutputFormat.HUMAN to arguments
+        }
+
+        return route(commandArguments, format, workingDirectory, out, err)
+    }
+
+    private fun route(
+        arguments: List<String>,
+        format: CliOutputFormat,
+        workingDirectory: Path,
+        out: PrintStream,
+        err: PrintStream,
+    ): Int =
         when {
-            arguments.size == 2 && arguments[0] == "next" -> nextCommand.run(workingDirectory, arguments[1], out, err)
-            arguments.size == 3 && arguments[0] == "submit" -> submitCommand.run(workingDirectory, arguments[1], Path.of(arguments[2]), out, err)
-            arguments.size == 2 && arguments[0] == "status" -> statusCommand.run(workingDirectory, arguments[1], out, err)
+            arguments.size == 2 && arguments[0] == "next" -> nextCommand.run(workingDirectory, arguments[1], format, out, err)
+            arguments.size == 3 && arguments[0] == "submit" -> submitCommand.run(workingDirectory, arguments[1], Path.of(arguments[2]), format, out, err)
+            arguments.size == 2 && arguments[0] == "status" -> statusCommand.run(workingDirectory, arguments[1], format, out, err)
             arguments == listOf("init") -> initCommand.run(workingDirectory, InitMode.INIT, out, err)
             arguments == listOf("init", "--check") -> initCommand.run(workingDirectory, InitMode.CHECK, out, err)
             arguments == listOf("init", "--force") -> initCommand.run(workingDirectory, InitMode.FORCE, out, err)
-            arguments == listOf("doctor") -> doctorCommand.run(workingDirectory, out, err)
+            arguments == listOf("doctor") -> doctorCommand.run(workingDirectory, format, out, err)
             arguments.firstOrNull() == "init" -> {
-                err.println("Usage: sdd init [--check|--force]")
-                2
+                usage(format, "init", "Usage: sdd init [--check|--force]", out, err)
             }
             arguments.firstOrNull() == "doctor" -> {
-                err.println("Usage: sdd doctor")
-                2
+                usage(format, "doctor", "Usage: sdd doctor", out, err)
+            }
+            arguments.firstOrNull() == "next" -> {
+                legacyUsage(format, "next", "Usage: sdd next <change-id>", out, err)
+            }
+            arguments.firstOrNull() == "submit" -> {
+                legacyUsage(format, "submit", "Usage: sdd submit <execution-id> <result-file>", out, err)
+            }
+            arguments.firstOrNull() == "status" -> {
+                legacyUsage(format, "status", "Usage: sdd status <change-id>", out, err)
             }
             else -> {
-                err.println("Usage: sdd next <change-id> | sdd submit <execution-id> <result-file> | sdd status <change-id>")
-                2
+                usage(
+                    format,
+                    arguments.firstOrNull() ?: "sdd",
+                    "Usage: sdd next <change-id> | sdd submit <execution-id> <result-file> | sdd status <change-id>",
+                    out,
+                    err,
+                )
             }
         }
+
+    private fun usage(
+        format: CliOutputFormat,
+        command: String,
+        message: String,
+        out: PrintStream,
+        err: PrintStream,
+    ): Int = when (format) {
+        CliOutputFormat.HUMAN -> {
+            err.println(message)
+            2
+        }
+        CliOutputFormat.JSON -> JsonCliOutput.usage(command, message, out)
+    }
+
+    private fun legacyUsage(
+        format: CliOutputFormat,
+        command: String,
+        jsonMessage: String,
+        out: PrintStream,
+        err: PrintStream,
+    ): Int = when (format) {
+        CliOutputFormat.HUMAN -> {
+            err.println("Usage: sdd next <change-id> | sdd submit <execution-id> <result-file> | sdd status <change-id>")
+            2
+        }
+        CliOutputFormat.JSON -> JsonCliOutput.usage(command, jsonMessage, out)
+    }
 }

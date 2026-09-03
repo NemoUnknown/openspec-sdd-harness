@@ -3,16 +3,75 @@ package dev.sdd.harness.cli
 import dev.sdd.harness.cli.application.FeatureWorkflow
 import dev.sdd.harness.cli.application.NextWorkflow
 import dev.sdd.harness.cli.application.NextWorkflowOutcome
+import dev.sdd.harness.core.error.FailureCode
+import dev.sdd.harness.core.error.SddFailure
 import dev.sdd.harness.core.error.SddResult
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.io.PrintStream
 import java.nio.file.Path
 
 public class NextCommand internal constructor(private val workflow: NextWorkflow) {
-    public fun run(root: Path, change: String, out: PrintStream, err: PrintStream): Int {
+    public fun run(root: Path, change: String, out: PrintStream, err: PrintStream): Int =
+        run(root, change, CliOutputFormat.HUMAN, out, err)
+
+    internal fun run(
+        root: Path,
+        change: String,
+        format: CliOutputFormat,
+        out: PrintStream,
+        err: PrintStream,
+    ): Int {
         return when (val result = workflow.next(root, change)) {
-            is SddResult.Failure -> renderFailure(result, err)
-            is SddResult.Success -> renderNextOutcome(result.value, out)
+            is SddResult.Failure -> renderFailure("next", result, format, out, err)
+            is SddResult.Success -> renderNextOutcome(change, result.value, format, out)
         }
+    }
+}
+
+private fun renderNextOutcome(
+    change: String,
+    outcome: NextWorkflowOutcome,
+    format: CliOutputFormat,
+    out: PrintStream,
+): Int = when (format) {
+    CliOutputFormat.HUMAN -> renderNextOutcome(outcome, out)
+    CliOutputFormat.JSON -> when (outcome) {
+        is NextWorkflowOutcome.Ready -> JsonCliOutput.success(
+            "next",
+            buildJsonObject {
+                put("type", "READY")
+                put("changeId", change)
+                put("executionId", outcome.executionId.value)
+                put("roleId", FeatureWorkflow.roleId.value)
+                put("executionDirectory", ".sdd/runtime/executions/${outcome.executionId.value}")
+                put("resultCandidate", ".sdd/runtime/outbox/${outcome.executionId.value}.json")
+                put("reused", outcome.reused)
+            },
+            out,
+        )
+        NextWorkflowOutcome.Complete -> JsonCliOutput.success(
+            "next",
+            buildJsonObject {
+                put("type", "COMPLETE")
+                put("changeId", change)
+            },
+            out,
+        )
+        is NextWorkflowOutcome.Blocked -> JsonCliOutput.failure(
+            "next",
+            SddFailure(
+                FailureCode.NO_ACTION_AVAILABLE,
+                "Workflow ${FeatureWorkflow.id.value} is blocked by gates: ${outcome.gateIds.joinToString { it.value }}",
+            ),
+            out,
+        )
+        NextWorkflowOutcome.NoActionAvailable -> JsonCliOutput.failure(
+            "next",
+            SddFailure(FailureCode.NO_ACTION_AVAILABLE, "Workflow ${FeatureWorkflow.id.value}: no action available"),
+            out,
+        )
     }
 }
 
@@ -37,7 +96,16 @@ internal fun renderNextOutcome(outcome: NextWorkflowOutcome, out: PrintStream): 
     }
 }
 
-internal fun renderFailure(result: SddResult.Failure, err: PrintStream): Int {
-    err.println("${result.failure.code}: ${result.failure.message}")
-    return 1
+internal fun renderFailure(
+    command: String,
+    result: SddResult.Failure,
+    format: CliOutputFormat,
+    out: PrintStream,
+    err: PrintStream,
+): Int = when (format) {
+    CliOutputFormat.HUMAN -> {
+        err.println("${result.failure.code}: ${result.failure.message}")
+        1
+    }
+    CliOutputFormat.JSON -> JsonCliOutput.failure(command, result.failure, out)
 }

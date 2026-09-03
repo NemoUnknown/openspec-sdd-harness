@@ -11,21 +11,82 @@ import dev.sdd.harness.core.workflow.ActionDefinition
 import dev.sdd.harness.core.workflow.NextAction
 import java.io.PrintStream
 import java.nio.file.Path
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 public class StatusCommand internal constructor(private val query: StatusQuery) {
-    public fun run(root: Path, change: String, out: PrintStream, err: PrintStream): Int {
+    public fun run(root: Path, change: String, out: PrintStream, err: PrintStream): Int =
+        run(root, change, CliOutputFormat.HUMAN, out, err)
+
+    internal fun run(
+        root: Path,
+        change: String,
+        format: CliOutputFormat,
+        out: PrintStream,
+        err: PrintStream,
+    ): Int {
         if (!RuntimeIdentifierPolicy.isValid(change)) {
             return renderFailure(
+                "status",
                 SddResult.Failure(
                     SddFailure(FailureCode.INVALID_IDENTIFIER, "Invalid runtime identifier: $change"),
                 ),
+                format,
+                out,
                 err,
             )
         }
         return when (val result = query.status(root, ChangeId(change))) {
-            is SddResult.Failure -> renderFailure(result, err)
-            is SddResult.Success -> renderStatus(result.value, out)
+            is SddResult.Failure -> renderFailure("status", result, format, out, err)
+            is SddResult.Success -> when (format) {
+                CliOutputFormat.HUMAN -> renderStatus(result.value, out)
+                CliOutputFormat.JSON -> renderJsonStatus(result.value, out)
+            }
         }
+    }
+}
+
+private fun renderJsonStatus(status: ChangeStatus, out: PrintStream): Int = JsonCliOutput.success(
+    "status",
+    buildJsonObject {
+        put("type", "STATUS")
+        put("changeId", status.changeId.value)
+        put("workflowId", status.workflowId.value)
+        put("workflowVersion", status.workflowVersion)
+        put("stageId", status.stageId.value)
+        put("activeExecutionId", status.activeExecutionId?.value)
+        put("lastExecutionId", status.lastExecutionId?.value)
+        put("gate", status.gateEvaluation?.toJson() ?: JsonNull)
+        put("next", status.nextAction.toJson())
+    },
+    out,
+)
+
+private fun dev.sdd.harness.core.gate.GateEvaluation.toJson() = buildJsonObject {
+    put("id", gateId.value)
+    put("decision", decision.name)
+    put("reasons", JsonArray(reasons.sortedBy { it.ordinal }.map { JsonPrimitive(it.name) }))
+}
+
+private fun NextAction.toJson() = buildJsonObject {
+    when (this@toJson) {
+        is NextAction.Ready -> {
+            put("type", "READY")
+            when (val action = action) {
+                is ActionDefinition.ExecuteRole -> put("roleId", action.role.value)
+                is ActionDefinition.ExecuteCommand -> put("commandId", action.command.value)
+                is ActionDefinition.RequestApproval -> put("approvalId", action.approval.value)
+            }
+        }
+        is NextAction.Blocked -> {
+            put("type", "BLOCKED")
+            put("gates", JsonArray(missingGates.map { JsonPrimitive(it.value) }))
+        }
+        NextAction.Complete -> put("type", "COMPLETE")
+        NextAction.NoActionAvailable -> put("type", "NO_ACTION_AVAILABLE")
     }
 }
 
