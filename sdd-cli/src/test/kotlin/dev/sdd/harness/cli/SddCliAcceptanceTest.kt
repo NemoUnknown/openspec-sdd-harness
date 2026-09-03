@@ -42,6 +42,23 @@ class SddCliAcceptanceTest {
     }
 
     @Test
+    fun `malformed legacy commands retain the generic usage contract`() {
+        val fixture = CliTestFixture.create()
+        val usage = "Usage: sdd next <change-id> | sdd submit <execution-id> <result-file> | sdd status <change-id>\n"
+
+        listOf(
+            fixture.run("next"),
+            fixture.run("submit", "exec-0001"),
+            fixture.run("status", fixture.changeId.value, "extra"),
+            fixture.run("unknown"),
+        ).forEach { result ->
+            assertEquals(2, result.exitCode)
+            assertEquals("", result.output)
+            assertEquals(usage, result.error)
+        }
+    }
+
+    @Test
     fun `next creates a generic project explorer execution`() {
         val fixture = CliTestFixture.create()
 

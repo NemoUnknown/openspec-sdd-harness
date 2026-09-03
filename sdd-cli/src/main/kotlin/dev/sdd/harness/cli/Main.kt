@@ -4,6 +4,7 @@ import dev.sdd.harness.agent.ExecutionIdSource
 import dev.sdd.harness.agent.generic.GenericExecutionExporter
 import dev.sdd.harness.agent.generic.GenericExecutionReader
 import dev.sdd.harness.agent.generic.GenericSubmissionService
+import dev.sdd.harness.agent.local.AgentIntegrationService
 import dev.sdd.harness.cli.application.NextWorkflow
 import dev.sdd.harness.cli.application.StatusQuery
 import dev.sdd.harness.cli.application.SubmissionWorkflow
@@ -22,6 +23,7 @@ public fun main(arguments: Array<String>) {
     val reader = GenericExecutionReader()
     val store = FileRuntimeStore()
     val changeLock = ChangeLock()
+    val integration = AgentIntegrationService.builtIn()
     val cli = SddCli(
         NextCommand(
             NextWorkflow(
@@ -46,6 +48,8 @@ public fun main(arguments: Array<String>) {
             ),
         ),
         StatusCommand(StatusQuery(changeSource, store)),
+        InitCommand(integration),
+        DoctorCommand(integration),
     )
     kotlin.system.exitProcess(cli.run(arguments.toList(), Path.of(".").toAbsolutePath().normalize(), System.out, System.err))
 }

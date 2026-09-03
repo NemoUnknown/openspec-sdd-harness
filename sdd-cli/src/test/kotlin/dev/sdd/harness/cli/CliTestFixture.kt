@@ -4,6 +4,8 @@ import dev.sdd.harness.agent.ExecutionIdSource
 import dev.sdd.harness.agent.generic.GenericExecutionExporter
 import dev.sdd.harness.agent.generic.GenericExecutionReader
 import dev.sdd.harness.agent.generic.GenericSubmissionService
+import dev.sdd.harness.agent.local.AgentIntegrationOperations
+import dev.sdd.harness.agent.local.BuiltInAgentProviders
 import dev.sdd.harness.cli.application.NextWorkflow
 import dev.sdd.harness.cli.application.StatusQuery
 import dev.sdd.harness.cli.application.SubmissionWorkflow
@@ -17,7 +19,10 @@ import dev.sdd.harness.openspec.FileOpenSpecChangeSource
 import dev.sdd.harness.testkit.FixtureProject
 import dev.sdd.harness.vcs.ProcessGitRevisionSource
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.PrintStream
+import java.lang.reflect.Proxy
+import java.nio.file.Files
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -74,6 +79,8 @@ internal class CliTestFixture private constructor(
             ),
         ),
         StatusCommand(StatusQuery(changeSource, store)),
+        InitCommand(agentIntegrationOperations()),
+        DoctorCommand(agentIntegrationOperations()),
     )
 
     init {
@@ -97,4 +104,35 @@ internal class CliTestFixture private constructor(
         fun create(executionId: ExecutionId? = null): CliTestFixture =
             CliTestFixture(FixtureProject.gitRepository(), executionId)
     }
+}
+
+private fun agentIntegrationOperations(): AgentIntegrationOperations {
+    val executableDirectory = Files.createTempDirectory("cli-agent-integration-executables-")
+    listOf("claude", "qwen").forEach { executableName ->
+        val executable = Files.writeString(executableDirectory.resolve(executableName), "fixture")
+        check(executable.toFile().setExecutable(true)) { "Could not mark $executable executable" }
+    }
+    val probeType = Class.forName("dev.sdd.harness.agent.local.AgentCliProbe")
+    val completedType = Class.forName("dev.sdd.harness.agent.local.ProbeOutcome\$Completed")
+    val completed = completedType.getDeclaredConstructor(
+        Int::class.javaPrimitiveType,
+        ByteArray::class.java,
+        Boolean::class.javaPrimitiveType,
+    )
+    val probe = Proxy.newProxyInstance(probeType.classLoader, arrayOf(probeType)) { _, method, _ ->
+        check(method.name == "run") { "Unexpected probe method: ${method.name}" }
+        completed.newInstance(0, "fixture 1.2.3\\n".encodeToByteArray(), false)
+    }
+    val detectorType = Class.forName("dev.sdd.harness.agent.local.AgentCliDetector")
+    val detector = detectorType.getDeclaredConstructor(String::class.java, probeType).newInstance(
+        listOf(executableDirectory.toString()).joinToString(File.pathSeparator),
+        probe,
+    )
+    val fileAccessType = Class.forName("dev.sdd.harness.agent.local.IntegrationFileAccess")
+    val files = Class.forName("dev.sdd.harness.agent.local.ContainedIntegrationFiles")
+        .getDeclaredConstructor()
+        .newInstance()
+    return Class.forName("dev.sdd.harness.agent.local.AgentIntegrationService")
+        .getDeclaredConstructor(List::class.java, detectorType, fileAccessType)
+        .newInstance(BuiltInAgentProviders.all(), detector, files) as AgentIntegrationOperations
 }

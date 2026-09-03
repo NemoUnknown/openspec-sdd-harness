@@ -7,6 +7,7 @@ dependencies {
     implementation(project(":sdd-core"))
     implementation(project(":sdd-agent-api"))
     implementation(project(":sdd-agent-generic"))
+    implementation(project(":sdd-agent-local-cli"))
     implementation(project(":sdd-openspec"))
     implementation(project(":sdd-vcs-git"))
     implementation(project(":sdd-profile-api"))
