@@ -1,5 +1,9 @@
 package dev.sdd.harness.agent.local
 
+import dev.sdd.harness.agent.AgentCliDetectionSpec
+import dev.sdd.harness.agent.AgentProjectIntegrationProvider
+import dev.sdd.harness.agent.AgentSkillContract
+import dev.sdd.harness.agent.GeneratedAgentFile
 import dev.sdd.harness.core.error.FailureCode
 import dev.sdd.harness.core.error.SddResult
 import dev.sdd.harness.core.id.AgentId
@@ -7,6 +11,7 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
+import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -320,6 +325,109 @@ class AgentIntegrationSafetyTest {
         assertContentEquals(manifestBeforeForce, Files.readAllBytes(root.resolve(".sdd/agent-integration.json")))
     }
 
+    @Test
+    fun `force preserves recorded ownership when another provider becomes available`() {
+        val root = Files.createTempDirectory("agent-force-recorded-ownership-")
+        val claude = BuiltInAgentProviders.all().single { it.id == AgentId("claude-code") }
+        val qwen = BuiltInAgentProviders.all().single { it.id == AgentId("qwen-code") }
+        assertIs<SddResult.Success<AgentIntegrationReport>>(
+            serviceWithProviders(listOf(claude), setOf("claude")).initialize(root),
+        )
+        val unrelatedProjection = root.resolve(".qwen/skills/sdd-feature/SKILL.md")
+        Files.createDirectories(unrelatedProjection.parent)
+        Files.writeString(unrelatedProjection, "human maintained qwen instructions\n")
+
+        val result = assertIs<SddResult.Success<AgentIntegrationReport>>(
+            serviceWithProviders(listOf(claude, qwen), setOf("claude", "qwen")).initialize(root, force = true),
+        )
+
+        val manifest = AgentIntegrationJson.decodeManifest(
+            Files.readAllBytes(root.resolve(".sdd/agent-integration.json")),
+        )
+        assertEquals(listOf("claude-code"), manifest.providers.map { it.id })
+        assertContentEquals("human maintained qwen instructions\n".encodeToByteArray(), Files.readAllBytes(unrelatedProjection))
+        assertEquals(listOf(AgentId("claude-code")), result.value.providers.filter { it.configured }.map { it.id })
+    }
+
+    @Test
+    fun `plain initialization regenerates a structurally valid prior projection`() {
+        val root = Files.createTempDirectory("agent-regenerate-prior-")
+        val oldProvider = versionedProvider("fixture", "fixture", "old projection\n")
+        val currentProvider = versionedProvider("fixture", "fixture", "current projection\n")
+        assertIs<SddResult.Success<AgentIntegrationReport>>(
+            serviceWithProviders(listOf(oldProvider), setOf("fixture")).initialize(root),
+        )
+
+        val result = assertIs<SddResult.Success<AgentIntegrationReport>>(
+            serviceWithProviders(listOf(currentProvider), setOf("fixture")).initialize(root),
+        )
+
+        val projection = root.resolve(".fixture/skills/sdd-feature/SKILL.md")
+        val manifest = AgentIntegrationJson.decodeManifest(Files.readAllBytes(root.resolve(".sdd/agent-integration.json")))
+        assertContentEquals("current projection\n".encodeToByteArray(), Files.readAllBytes(projection))
+        assertEquals(sha256("current projection\n".encodeToByteArray()), manifest.providers.single().files.single().sha256)
+        assertTrue(root.relativize(projection) in result.value.changedFiles)
+    }
+
+    @Test
+    fun `force regenerates a structurally valid prior projection within recorded ownership`() {
+        val root = Files.createTempDirectory("agent-force-regenerate-prior-")
+        val oldProvider = versionedProvider("fixture", "fixture", "old projection\n")
+        val currentProvider = versionedProvider("fixture", "fixture", "current projection\n")
+        assertIs<SddResult.Success<AgentIntegrationReport>>(
+            serviceWithProviders(listOf(oldProvider), setOf("fixture")).initialize(root),
+        )
+
+        assertIs<SddResult.Success<AgentIntegrationReport>>(
+            serviceWithProviders(listOf(currentProvider), setOf("fixture")).initialize(root, force = true),
+        )
+
+        assertContentEquals(
+            "current projection\n".encodeToByteArray(),
+            Files.readAllBytes(root.resolve(".fixture/skills/sdd-feature/SKILL.md")),
+        )
+    }
+
+    @Test
+    fun `plain initialization conflicts when a prior owned projection was locally modified`() {
+        val root = Files.createTempDirectory("agent-regenerate-conflict-")
+        val oldProvider = versionedProvider("fixture", "fixture", "old projection\n")
+        val currentProvider = versionedProvider("fixture", "fixture", "current projection\n")
+        assertIs<SddResult.Success<AgentIntegrationReport>>(
+            serviceWithProviders(listOf(oldProvider), setOf("fixture")).initialize(root),
+        )
+        val projection = root.resolve(".fixture/skills/sdd-feature/SKILL.md")
+        Files.writeString(projection, "locally modified\n")
+        val beforeInitialize = snapshotEveryEntry(root)
+
+        val result = assertIs<SddResult.Failure>(
+            serviceWithProviders(listOf(currentProvider), setOf("fixture")).initialize(root),
+        )
+
+        assertEquals(FailureCode.INTEGRATION_CONFLICT, result.failure.code)
+        assertEquals(beforeInitialize, snapshotEveryEntry(root))
+    }
+
+    @Test
+    fun `check and doctor report deterministic projection drift from a valid prior manifest`() {
+        val root = Files.createTempDirectory("agent-prior-projection-drift-")
+        val oldProvider = versionedProvider("fixture", "fixture", "old projection\n")
+        val currentProvider = versionedProvider("fixture", "fixture", "current projection\n")
+        assertIs<SddResult.Success<AgentIntegrationReport>>(
+            serviceWithProviders(listOf(oldProvider), setOf("fixture")).initialize(root),
+        )
+        val service = serviceWithProviders(listOf(currentProvider), setOf("fixture"))
+        val beforeDiagnostics = snapshotEveryEntry(root)
+
+        val check = assertIs<SddResult.Failure>(service.check(root))
+        val doctor = assertIs<SddResult.Success<AgentIntegrationReport>>(service.doctor(root)).value
+
+        assertEquals(FailureCode.INTEGRATION_DRIFT, check.failure.code)
+        assertEquals(listOf(Path.of(".fixture/skills/sdd-feature/SKILL.md")), doctor.drift)
+        assertEquals("sdd init --force", doctor.correctiveCommand)
+        assertEquals(beforeDiagnostics, snapshotEveryEntry(root))
+    }
+
     private fun rewriteManifest(
         root: Path,
         transform: (AgentIntegrationManifestJson) -> AgentIntegrationManifestJson,
@@ -341,6 +449,39 @@ class AgentIntegrationSafetyTest {
             files = ContainedIntegrationFiles(),
         )
     }
+
+    private fun serviceWithProviders(
+        providers: List<AgentProjectIntegrationProvider>,
+        executableNames: Set<String>,
+    ): AgentIntegrationService {
+        val directory = Files.createTempDirectory("agent-safety-providers-")
+        executableNames.forEach { name ->
+            val executable = Files.writeString(directory.resolve(name), "fixture")
+            check(executable.toFile().setExecutable(true)) { "Could not mark $executable executable" }
+        }
+        return AgentIntegrationService(
+            providers = providers,
+            detector = AgentCliDetector(directory.toString(), SuccessfulProbe),
+            files = ContainedIntegrationFiles(),
+        )
+    }
+
+    private fun versionedProvider(
+        id: String,
+        executableName: String,
+        projection: String,
+    ): AgentProjectIntegrationProvider = object : AgentProjectIntegrationProvider {
+        override val id: AgentId = AgentId(id)
+        override val detection: AgentCliDetectionSpec = AgentCliDetectionSpec(listOf(executableName), listOf("--version"))
+
+        override fun render(contract: AgentSkillContract): List<GeneratedAgentFile> = listOf(
+            GeneratedAgentFile(Path.of(".$id/skills/sdd-feature/SKILL.md"), projection.encodeToByteArray()),
+        )
+    }
+
+    private fun sha256(content: ByteArray): String = MessageDigest.getInstance("SHA-256")
+        .digest(content)
+        .joinToString("") { "%02x".format(it) }
 
     private object SuccessfulProbe : AgentCliProbe {
         override fun run(executable: Path, arguments: List<String>): ProbeOutcome =

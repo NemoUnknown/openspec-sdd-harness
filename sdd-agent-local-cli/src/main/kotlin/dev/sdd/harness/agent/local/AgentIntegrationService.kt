@@ -7,6 +7,7 @@ import dev.sdd.harness.core.error.SddResult
 import dev.sdd.harness.core.id.AgentId
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
+import java.security.MessageDigest
 
 public class AgentIntegrationService internal constructor(
     private val providers: List<AgentProjectIntegrationProvider>,
@@ -31,9 +32,12 @@ public class AgentIntegrationService internal constructor(
         }
         val detections = providers.associateWith(detector::detect)
         val providersById = providers.associateBy { it.id }
+        val availableProviders = if (force && existing.verified != null) emptyList() else {
+            detections.filterValues { it.status == AgentCliDetectionStatus.AVAILABLE }.keys
+        }
         val configuredProviders = (existing.configuredProviderIds.map { id ->
             providersById.getValue(id)
-        } + detections.filterValues { it.status == AgentCliDetectionStatus.AVAILABLE }.keys)
+        } + availableProviders)
             .distinctBy { it.id }
             .sortedBy { it.id.value }
         if (configuredProviders.isEmpty()) {
@@ -47,12 +51,21 @@ public class AgentIntegrationService internal constructor(
             is SddResult.Failure -> return read
             is SddResult.Success -> read.value
         }
-        if (!force) {
-            val collision = plan.files.firstOrNull { file ->
-                priorContents.getValue(file.relativePath)?.contentEquals(file.content) == false
-            }
-            if (collision != null) {
-                return integrationConflict("integration target already differs: ${collision.relativePath}")
+        val replaceTargets = mutableSetOf<Path>()
+        for (file in plan.files) {
+            val prior = priorContents.getValue(file.relativePath) ?: continue
+            if (prior.contentEquals(file.content)) continue
+            val recordedHash = existing.verified?.recordedHashes?.get(file.relativePath)
+            val ownedGenerated = recordedHash != null && sha256(prior) == recordedHash
+            val isManifest = file.relativePath == MANIFEST_PATH && existing.verified != null
+            if (force && existing.verified != null && (recordedHash != null || isManifest)) {
+                replaceTargets.add(file.relativePath)
+            } else if (!force && (ownedGenerated || isManifest)) {
+                replaceTargets.add(file.relativePath)
+            } else if (force && existing.verified == null) {
+                replaceTargets.add(file.relativePath)
+            } else {
+                return integrationConflict("integration target already differs: ${file.relativePath}")
             }
         }
 
@@ -60,7 +73,7 @@ public class AgentIntegrationService internal constructor(
             .filter { file -> priorContents.getValue(file.relativePath)?.contentEquals(file.content) != true }
             .map { it.relativePath }
         for (file in plan.files.filter { it.relativePath != MANIFEST_PATH }) {
-            when (val installed = files.install(root, file.relativePath, file.content, replace = force)) {
+            when (val installed = files.install(root, file.relativePath, file.content, replace = file.relativePath in replaceTargets)) {
                 is SddResult.Failure -> return installed
                 is SddResult.Success -> Unit
             }
@@ -70,7 +83,7 @@ public class AgentIntegrationService internal constructor(
             root,
             manifest.relativePath,
             manifest.content,
-            replace = force || priorContents.getValue(MANIFEST_PATH) != null,
+            replace = MANIFEST_PATH in replaceTargets,
         )) {
             is SddResult.Failure -> return installed
             is SddResult.Success -> Unit
@@ -131,11 +144,11 @@ public class AgentIntegrationService internal constructor(
         is SddResult.Success -> {
             val bytes = manifest.value
             if (bytes == null) {
-                SddResult.Success(ExistingIntegration(emptySet()))
+                SddResult.Success(ExistingIntegration(emptySet(), null))
             } else {
                 when (val verified = verifyManifest(bytes)) {
                     is SddResult.Failure -> verified
-                    is SddResult.Success -> SddResult.Success(ExistingIntegration(verified.value.configuredProviderIds))
+                    is SddResult.Success -> SddResult.Success(ExistingIntegration(verified.value.configuredProviderIds, verified.value))
                 }
             }
         }
@@ -162,7 +175,7 @@ public class AgentIntegrationService internal constructor(
                     is SddResult.Success -> {
                         val drift = when (val read = readPlanFiles(root, verified.value.plan)) {
                             is SddResult.Failure -> return read
-                            is SddResult.Success -> verified.value.plan.files
+                            is SddResult.Success -> verified.value.plan.files.filter { it.relativePath != MANIFEST_PATH }
                                 .filter { file -> read.value.getValue(file.relativePath)?.contentEquals(file.content) != true }
                                 .map { it.relativePath }
                         }
@@ -221,11 +234,27 @@ public class AgentIntegrationService internal constructor(
         }
         val plan = AgentIntegrationPlan.create("sdd", configuredProviders)
         val expectedManifest = AgentIntegrationJson.decodeManifest(plan.manifestBytes)
-        if (manifest != expectedManifest) {
+        if (!sameOwnership(manifest, expectedManifest)) {
             return integrationDataFailure("integration manifest ownership does not match the generated plan")
         }
-        return SddResult.Success(VerifiedIntegration(plan, providerIds.toSet()))
+        val recordedHashes = buildMap {
+            put(Path.of(manifest.contract.path), manifest.contract.sha256)
+            manifest.providers.forEach { provider ->
+                provider.files.forEach { file -> put(Path.of(file.path), file.sha256) }
+            }
+        }
+        return SddResult.Success(VerifiedIntegration(plan, providerIds.toSet(), recordedHashes))
     }
+
+    private fun sameOwnership(
+        recorded: AgentIntegrationManifestJson,
+        current: AgentIntegrationManifestJson,
+    ): Boolean =
+        recorded.contract.path == current.contract.path &&
+            recorded.providers.map { it.id } == current.providers.map { it.id } &&
+            recorded.providers.zip(current.providers).all { (old, new) ->
+                old.projectionVersion == new.projectionVersion && old.files.map { it.path } == new.files.map { it.path }
+            }
 
     private fun validateManifestPath(value: String): SddResult<Unit> {
         val path = try {
@@ -293,6 +322,10 @@ public class AgentIntegrationService internal constructor(
 
     private fun isSha256(value: String): Boolean = SHA_256.matches(value)
 
+    private fun sha256(content: ByteArray): String = MessageDigest.getInstance("SHA-256")
+        .digest(content)
+        .joinToString("") { "%02x".format(it) }
+
     private fun integrationConflict(message: String): SddResult.Failure =
         SddResult.Failure(SddFailure(FailureCode.INTEGRATION_CONFLICT, message))
 
@@ -302,11 +335,15 @@ public class AgentIntegrationService internal constructor(
     private fun integrationDataFailure(message: String): SddResult.Failure =
         SddResult.Failure(SddFailure(FailureCode.INTEGRATION_DATA_INVALID, message))
 
-    private data class ExistingIntegration(val configuredProviderIds: Set<AgentId>)
+    private data class ExistingIntegration(
+        val configuredProviderIds: Set<AgentId>,
+        val verified: VerifiedIntegration?,
+    )
 
     private data class VerifiedIntegration(
         val plan: AgentIntegrationPlan,
         val configuredProviderIds: Set<AgentId>,
+        val recordedHashes: Map<Path, String>,
     )
 
     private data class IntegrationInspection(

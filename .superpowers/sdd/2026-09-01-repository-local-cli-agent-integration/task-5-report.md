@@ -24,4 +24,12 @@
 
 ## Concern for final review
 
-- As inherited from Task 4's additive `init` behavior, an explicit force invocation can include a newly available compiled provider when building its deterministic plan. The manifest itself cannot introduce arbitrary providers or paths, and force never follows links or touches sibling files. Final review should decide whether `init --force` should also suppress that normal add-new-provider behavior so repair is strictly limited to the already-recorded provider set.
+- Resolved in fix round 1: `init --force` now uses exactly the provider set recorded by a valid manifest, so a newly available provider cannot expand repair ownership or overwrite an unowned projection path. Plain non-force initialization retains the approved additive discovery behavior.
+- Deferred minor from Task 4: temporary-sibling deletion remains best-effort when cleanup itself fails. This round did not touch `ContainedIntegrationFiles`; final review must decide whether the original `IO_FAILURE` plus a leaked temporary sibling needs combined reporting.
+
+## Fix round 1: recorded ownership and deterministic regeneration
+
+- RED: controller-performed focused verification exited `1` with `BUILD FAILED in 40s`; 28 tests completed and exactly five new regressions failed. Force expanded ownership to a newly available Qwen provider, while a structurally valid prior manifest was rejected as data-invalid rather than supporting safe plain/force regeneration, typed conflict, and drift diagnostics.
+- GREEN (focused): controller-performed safety/doctor verification exited `0` with `BUILD SUCCESSFUL in 40s` and 12 actionable tasks (4 executed, 8 up-to-date). All 28 scenarios passed.
+- GREEN (dependent API/module): controller-performed `:sdd-agent-api:test :sdd-agent-local-cli:test` exited `0` with `BUILD SUCCESSFUL in 23s` and 12 actionable tasks (1 executed, 11 up-to-date).
+- Fix: manifest path/provider ownership is structurally validated independently from recorded hashes. Current bytes matching the recorded hash are safe upgrade candidates; locally modified bytes conflict under plain init. Check/doctor report current generated drift, and force uses the recorded provider set only.
