@@ -17,5 +17,12 @@ dependencies {
 }
 
 application {
+    applicationName = "sdd"
     mainClass = "dev.sdd.harness.cli.MainKt"
+}
+
+distributions {
+    main {
+        distributionBaseName = "sdd-cli"
+    }
 }

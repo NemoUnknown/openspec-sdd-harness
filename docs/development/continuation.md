@@ -22,12 +22,33 @@ Repository-owned files override remembered chat context.
 - `sdd-core`: IDs, failures, workflow decisions, revision contracts.
 - `sdd-agent-api`: role, permission, execution-package, and adapter contracts.
 - `sdd-agent-generic`: atomic package export and structured submission.
+- `sdd-agent-local-cli`: compiled Claude Code/Qwen Code detection, deterministic repository integration projections, ownership verification, and diagnostics.
 - `sdd-openspec`: safe OpenSpec change-file boundary.
 - `sdd-vcs-git`: Git revision and changed-path evidence.
 - `sdd-profile-api`: profile and discovery contracts.
 - `sdd-profile-java-spring`: deterministic Java/Spring evidence discovery.
 - `sdd-cli`: argument routing and concrete composition.
 - `sdd-testkit`: real repository fixtures and deterministic test support.
+
+The local CLI integration dependency direction is `sdd-cli -> sdd-agent-local-cli -> sdd-agent-api -> sdd-core`. Core, workflows, OpenSpec, and VCS modules remain unaware of Claude Code, Qwen Code, native skill locations, and detection.
+
+## Repository-local CLI agent integration
+
+`sdd init` detects only compiled built-in providers: `claude --version` for Claude Code and `qwen --version` for Qwen Code. Lookup follows `PATH` with explicit argument lists; it does not invoke a shell. Probes are bounded to five seconds and 64 KiB of combined output. Generated/committed integration files must not contain credentials, environment values, absolute executable paths, local CLI versions, or pre-approved tools.
+
+The committed layout is provider-dependent:
+
+```text
+.sdd/
+  agent-integration.json
+  skills/sdd-feature.md
+.claude/skills/sdd-feature/SKILL.md
+.qwen/skills/sdd-feature/SKILL.md
+```
+
+The manifest is version `1` and records generator version `1`, the neutral contract hash, and only the generated ownership plan. `.sdd/skills/sdd-feature.md` is the complete neutral procedure; native `SKILL.md` files are generated provider projections that load it. `sdd init --check` and `sdd doctor` are read-only. A valid manifest permits safe regeneration of recorded generated files; drift is typed and non-mutating. `sdd init --force` is limited to the valid recorded ownership plan, rejects path/symlink escapes, preserves sibling files, and never deletes integration files.
+
+The agent-facing JSON protocol emits one UTF-8 object on stdout with `formatVersion: 1`; `doctor`, `status`, `next`, and `submit` have success/domain-failure/usage envelopes and preserve exit codes `0`/`1`/`2`. The generated skill processes at most ten `next` outcomes per invocation. It stops for user input, approval actions, specification/design conflicts, permission errors, stale/invalid/corrupt/immutable inputs, unsupported response versions, completion, and the ten-action limit. It retains normal client permission prompts and follows manifest permissions; it does not directly edit generated integration or harness state.
 
 ## Runtime layout
 
@@ -87,6 +108,7 @@ An identical retry resumes at the first missing durable record, preserves the re
 
 ```bash
 GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false \
+  :sdd-agent-local-cli:test \
   :sdd-agent-generic:test \
   :sdd-cli:test \
   :sdd-openspec:test \
@@ -99,4 +121,4 @@ git status --short
 
 ## Next design boundary
 
-The next increment needs a new approved design for roles after `project-explorer`, repository-defined workflow loading, or a full gate invalidation graph. This increment deliberately does not migrate persisted workflow state, add a universal workflow DSL, or generalize the CLI-owned store and application services before a second production consumer exists.
+The next increment starts only with a new approved design for the OpenSpec authoring lifecycle: proposal, questions, design, tasks, approval gates, durable artifacts, and the JSON outcomes consumed by the same skill. None of proposal, questions, design, or tasks is operational in this increment. The current `feature` workflow remains limited to `project-exploration`; it does not author later lifecycle artifacts. A subsequent delivery-lifecycle design may address implementation, review, correction loops, and final gates without introducing vendor-specific workflow logic.
