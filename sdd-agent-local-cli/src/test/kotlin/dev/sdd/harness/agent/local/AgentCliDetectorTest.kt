@@ -41,7 +41,7 @@ class AgentCliDetectorTest {
 
         assertEquals(AgentCliDetectionStatus.AVAILABLE, result.status)
         assertEquals(first.resolve("fixture").toRealPath(), result.executable)
-        assertEquals("fixture 1.2.3", result.version)
+        assertEquals("1.2.3", result.version)
         assertEquals(14, result.capturedBytes)
     }
 
@@ -102,6 +102,31 @@ class AgentCliDetectorTest {
     }
 
     @Test
+    fun `extracts only a compact version token from successful combined probe output`() {
+        val directory = executableDirectory("sanitized-version", "fixture")
+        val executablePathMarker = "/private/agent-bin/fixture"
+        val secretMarker = "token=not-for-diagnostics"
+        val rawOutput = """
+            fixture 1.2.3
+            $executablePathMarker
+            provider startup noise
+            $secretMarker
+        """.trimIndent() + "\n"
+        val detected = AgentCliDetector(
+            path = directory.toString(),
+            probe = FakeProbe.success(rawOutput),
+        ).detect(provider)
+
+        assertEquals(AgentCliDetectionStatus.AVAILABLE, detected.status)
+        assertEquals("1.2.3", detected.version)
+        assertTrue(requireNotNull(detected.version).length <= 64)
+        assertFalse(requireNotNull(detected.version).contains("fixture"))
+        assertFalse(requireNotNull(detected.version).contains(executablePathMarker))
+        assertFalse(requireNotNull(detected.version).contains(secretMarker))
+        assertEquals(rawOutput.encodeToByteArray().size, detected.capturedBytes)
+    }
+
+    @Test
     fun `reports the bounded byte count from an oversized version probe`() {
         val directory = executableDirectory("oversized", "fixture")
         val oversized = AgentCliDetector(
@@ -113,7 +138,7 @@ class AgentCliDetectorTest {
 
         assertEquals(AgentCliDetectionStatus.AVAILABLE, oversized.status)
         assertEquals(65_536, oversized.capturedBytes)
-        assertEquals("x".repeat(65_536), oversized.version)
+        assertNull(oversized.version)
     }
 }
 

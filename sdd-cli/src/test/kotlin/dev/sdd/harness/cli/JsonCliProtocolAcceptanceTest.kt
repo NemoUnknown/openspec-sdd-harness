@@ -117,13 +117,38 @@ class JsonCliProtocolAcceptanceTest {
         assertEquals(
             jsonObject(
                 """
-                {"formatVersion":1,"command":"doctor","ok":true,"outcome":{"type":"DOCTOR","integrationFormatVersion":1,"generatorVersion":"1","harnessCommandStatus":"MISSING_FROM_PATH","providers":[{"id":"claude-code","configured":true,"detectionStatus":"AVAILABLE","version":"fixture 1.2.3"},{"id":"qwen-code","configured":true,"detectionStatus":"AVAILABLE","version":"fixture 1.2.3"}],"drift":[],"correctiveCommand":"sdd init --check"}}
+                {"formatVersion":1,"command":"doctor","ok":true,"outcome":{"type":"DOCTOR","integrationFormatVersion":1,"generatorVersion":"1","harnessCommandStatus":"MISSING_FROM_PATH","providers":[{"id":"claude-code","configured":true,"detectionStatus":"AVAILABLE","version":"1.2.3"},{"id":"qwen-code","configured":true,"detectionStatus":"AVAILABLE","version":"1.2.3"}],"drift":[],"correctiveCommand":"sdd init --check"}}
                 """,
             ),
             response,
         )
         assertFalse(response.toString().contains(fixture.root.toString()))
         assertEquals(before, snapshotRepository(fixture.root))
+    }
+
+    @Test
+    fun `JSON doctor excludes raw successful probe output from provider diagnostics`() {
+        val executablePathMarker = "/private/agent-bin/fixture"
+        val secretMarker = "token=not-for-diagnostics"
+        val rawProbeOutput = """
+            fixture 1.2.3
+            $executablePathMarker
+            provider startup noise
+            $secretMarker
+        """.trimIndent() + "\n"
+        val fixture = CliTestFixture.create(detectedAgentVersionOutput = rawProbeOutput)
+        assertEquals(0, fixture.run("init").exitCode)
+
+        val response = fixture.run("--format", "json", "doctor").jsonResponse()
+        val providers = response.getValue("outcome") as JsonObject
+        val version = ((providers.getValue("providers") as kotlinx.serialization.json.JsonArray)[0] as JsonObject)
+            .getValue("version")
+            .toString()
+
+        assertEquals("\"1.2.3\"", version)
+        assertFalse(response.toString().contains("fixture"), response.toString())
+        assertFalse(response.toString().contains(executablePathMarker), response.toString())
+        assertFalse(response.toString().contains(secretMarker), response.toString())
     }
 
     @Test

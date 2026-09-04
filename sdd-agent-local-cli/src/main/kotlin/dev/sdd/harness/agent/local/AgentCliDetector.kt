@@ -38,6 +38,11 @@ public class AgentCliDetector internal constructor(
     private val path: String,
     private val probe: AgentCliProbe,
 ) {
+    private companion object {
+        val VERSION_TOKEN = Regex("""(?<![A-Za-z0-9])(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){1,3}(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?![A-Za-z0-9])""")
+        const val MAX_VERSION_LENGTH = 64
+    }
+
     public constructor() : this(
         System.getenv("PATH").orEmpty(),
         ProcessAgentCliProbe(timeout = Duration.ofSeconds(5), maxBytes = 65_536),
@@ -56,7 +61,7 @@ public class AgentCliDetector internal constructor(
                     AgentCliDetectionStatus.VERSION_FAILED
                 },
                 executable = executable,
-                version = outcome.output.decodeToString().trim().takeIf { outcome.exitCode == 0 },
+                version = if (outcome.exitCode == 0) extractVersion(outcome.output) else null,
                 capturedBytes = outcome.output.size,
             )
             ProbeOutcome.TimedOut,
@@ -71,6 +76,13 @@ public class AgentCliDetector internal constructor(
 
     internal fun locateOnPath(executableNames: List<String>): Path? =
         locateExecutable(executableNames, path)
+
+    private fun extractVersion(output: ByteArray): String? {
+        val firstLine = output.decodeToString().lineSequence().firstOrNull() ?: return null
+        return VERSION_TOKEN.find(firstLine)
+            ?.value
+            ?.takeIf { it.length <= MAX_VERSION_LENGTH }
+    }
 }
 
 internal fun locateExecutable(

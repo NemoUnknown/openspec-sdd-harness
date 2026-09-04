@@ -40,6 +40,7 @@ internal data class CliRun(
 internal class CliTestFixture private constructor(
     val project: FixtureProject,
     private val injectedExecutionId: ExecutionId?,
+    detectedAgentVersionOutput: String,
 ) {
     val root = project.root
     val changeId = ChangeId("sample-change")
@@ -79,8 +80,8 @@ internal class CliTestFixture private constructor(
             ),
         ),
         StatusCommand(StatusQuery(changeSource, store)),
-        InitCommand(agentIntegrationOperations()),
-        DoctorCommand(agentIntegrationOperations()),
+        InitCommand(agentIntegrationOperations(detectedAgentVersionOutput)),
+        DoctorCommand(agentIntegrationOperations(detectedAgentVersionOutput)),
     )
 
     init {
@@ -101,12 +102,14 @@ internal class CliTestFixture private constructor(
     }
 
     companion object {
-        fun create(executionId: ExecutionId? = null): CliTestFixture =
-            CliTestFixture(FixtureProject.gitRepository(), executionId)
+        fun create(
+            executionId: ExecutionId? = null,
+            detectedAgentVersionOutput: String = "fixture 1.2.3\\n",
+        ): CliTestFixture = CliTestFixture(FixtureProject.gitRepository(), executionId, detectedAgentVersionOutput)
     }
 }
 
-private fun agentIntegrationOperations(): AgentIntegrationOperations {
+private fun agentIntegrationOperations(detectedAgentVersionOutput: String): AgentIntegrationOperations {
     val executableDirectory = Files.createTempDirectory("cli-agent-integration-executables-")
     listOf("claude", "qwen").forEach { executableName ->
         val executable = Files.writeString(executableDirectory.resolve(executableName), "fixture")
@@ -121,7 +124,7 @@ private fun agentIntegrationOperations(): AgentIntegrationOperations {
     )
     val probe = Proxy.newProxyInstance(probeType.classLoader, arrayOf(probeType)) { _, method, _ ->
         check(method.name == "run") { "Unexpected probe method: ${method.name}" }
-        completed.newInstance(0, "fixture 1.2.3\\n".encodeToByteArray(), false)
+        completed.newInstance(0, detectedAgentVersionOutput.encodeToByteArray(), false)
     }
     val detectorType = Class.forName("dev.sdd.harness.agent.local.AgentCliDetector")
     val detector = detectorType.getDeclaredConstructor(String::class.java, probeType).newInstance(
