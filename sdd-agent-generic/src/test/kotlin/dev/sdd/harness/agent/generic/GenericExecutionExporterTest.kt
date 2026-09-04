@@ -88,8 +88,8 @@ class GenericExecutionExporterTest {
     @Test
     fun `rejects a context source symlink that escapes the repository root`() {
         val root = createTempDirectory("sdd-generic-symlink")
-        val outside = createTempDirectory("sdd-generic-outside").resolve("secret.txt")
-            .also { it.writeText("secret\n") }
+        val outside = createTempDirectory("sdd-generic-outside").resolve("outside.txt")
+            .also { it.writeText("outside\n") }
         val linked = root.resolve("linked.txt")
         Files.createSymbolicLink(linked, outside)
         val invalid = executionPackage(linked, linked).copy(

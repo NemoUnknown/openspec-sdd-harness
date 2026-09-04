@@ -38,13 +38,20 @@ sdd init
 git diff -- .sdd .claude .qwen
 sdd init --check
 sdd doctor
-for directory in .sdd .claude .qwen; do
-  test ! -d "$directory" || git add "$directory"
-done
+git add .sdd/agent-integration.json .sdd/skills/sdd-feature.md
+if test -f .claude/skills/sdd-feature/SKILL.md; then
+  git add .claude/skills/sdd-feature/SKILL.md
+fi
+if test -f .qwen/skills/sdd-feature/SKILL.md; then
+  git add .qwen/skills/sdd-feature/SKILL.md
+fi
+git diff --cached --check
+git diff --cached -- .sdd/agent-integration.json .sdd/skills/sdd-feature.md \
+  .claude/skills/sdd-feature/SKILL.md .qwen/skills/sdd-feature/SKILL.md
 git commit -m "chore: connect OpenSpec SDD harness"
 ```
 
-Review the generated diff before committing it. The staging loop adds `.sdd` and only the provider directories that detection generated. A successful `sdd init --check` means the generated integration is synchronized and does not write files. `sdd doctor` is also read-only: it describes provider detection, integration drift, and a suggested corrective command.
+Review the staged diff before committing it. The commands stage exactly the two `.sdd` files and up to two detected native `SKILL.md` files. They leave unrelated `.sdd`, `.claude`, and `.qwen` sibling settings unstaged. A successful `sdd init --check` means the generated integration is synchronized and does not write files. `sdd doctor` is also read-only: it describes provider detection, integration drift, and a suggested corrective command.
 
 The committed integration consists of:
 
