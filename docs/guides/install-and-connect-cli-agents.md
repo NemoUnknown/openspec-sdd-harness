@@ -34,6 +34,7 @@ Run the following at the root of the repository to connect. `sdd init` detects t
 
 ```bash
 cd /absolute/path/to/target-repository
+git diff --cached --name-only
 sdd init
 git diff -- .sdd .claude .qwen
 sdd init --check
@@ -46,12 +47,12 @@ if test -f .qwen/skills/sdd-feature/SKILL.md; then
   git add .qwen/skills/sdd-feature/SKILL.md
 fi
 git diff --cached --check
-git diff --cached -- .sdd/agent-integration.json .sdd/skills/sdd-feature.md \
-  .claude/skills/sdd-feature/SKILL.md .qwen/skills/sdd-feature/SKILL.md
+git diff --cached --name-only
+git diff --cached
 git commit -m "chore: connect OpenSpec SDD harness"
 ```
 
-Review the staged diff before committing it. The commands stage exactly the two `.sdd` files and up to two detected native `SKILL.md` files. They leave unrelated `.sdd`, `.claude`, and `.qwen` sibling settings unstaged. A successful `sdd init --check` means the generated integration is synchronized and does not write files. `sdd doctor` is also read-only: it describes provider detection, integration drift, and a suggested corrective command.
+Before running `sdd init`, inspect the complete staged filename list. If it has any output, stop and resolve or review that existing staged work before continuing. After the exact owned-file adds, inspect the complete unscoped staged filename list and diff. They must contain exactly `.sdd/agent-integration.json`, `.sdd/skills/sdd-feature.md`, and only the native `SKILL.md` files that actually exist; stop rather than commit if any other path appears. `git diff --cached --check` verifies staged whitespace, while the complete unscoped diff verifies staged content. The exact adds leave unrelated `.sdd`, `.claude`, and `.qwen` sibling settings unstaged. A successful `sdd init --check` means the generated integration is synchronized and does not write files. `sdd doctor` is also read-only: it describes provider detection, integration drift, and a suggested corrective command.
 
 The committed integration consists of:
 
