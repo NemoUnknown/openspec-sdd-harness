@@ -95,14 +95,11 @@ public class ContainedIntegrationFiles internal constructor(
             atomicMove.move(temporary, target, replace)
             return SddResult.Success(Unit)
         } catch (exception: AtomicMoveNotSupportedException) {
-            deleteTemporarySibling(temporary)
-            return ioFailure("atomic replacement is not supported for integration target $relativePath")
+            return ioFailure("atomic replacement is not supported for integration target $relativePath${cleanupSuffix(temporary)}")
         } catch (exception: IOException) {
-            deleteTemporarySibling(temporary)
-            return ioFailure("could not install integration target $relativePath: ${exception.message}")
+            return ioFailure("could not install integration target $relativePath${cleanupSuffix(temporary)}")
         } catch (exception: SecurityException) {
-            deleteTemporarySibling(temporary)
-            return ioFailure("could not install integration target $relativePath: ${exception.message}")
+            return ioFailure("could not install integration target $relativePath${cleanupSuffix(temporary)}")
         }
     }
 
@@ -156,9 +153,8 @@ public class ContainedIntegrationFiles internal constructor(
         return SddResult.Success(target)
     }
 
-    private fun deleteTemporarySibling(temporary: Path) {
-        runCatching { Files.deleteIfExists(temporary) }
-    }
+    private fun cleanupSuffix(temporary: Path): String =
+        if (runCatching { Files.deleteIfExists(temporary) }.isSuccess) "" else "; temporary sibling cleanup failed"
 
     private fun invalidPath(message: String): SddResult.Failure =
         SddResult.Failure(SddFailure(FailureCode.INTEGRATION_DATA_INVALID, message))

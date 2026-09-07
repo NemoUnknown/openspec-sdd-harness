@@ -133,6 +133,35 @@ class AgentIntegrationServiceTest {
     }
 
     @Test
+    fun `atomic move cleanup failure is reported without exposing temporary paths`() {
+        val root = Files.createTempDirectory("agent-integration-cleanup-failure-")
+        val relativePath = Path.of(".sdd/skills/sdd-feature.md")
+        val target = root.resolve(relativePath)
+        Files.createDirectories(target.parent)
+        Files.writeString(target, "old bytes\n")
+        val files = ContainedIntegrationFiles { temporary, destination, _ ->
+            Files.delete(temporary)
+            Files.createDirectory(temporary)
+            Files.writeString(temporary.resolve("occupied"), "do not remove recursively\n")
+            throw AtomicMoveNotSupportedException(
+                temporary.toString(),
+                destination.toString(),
+                "primary atomic move failure",
+            )
+        }
+
+        val result = files.install(root, relativePath, "new bytes\n".encodeToByteArray(), replace = true)
+
+        val failure = assertIs<SddResult.Failure>(result)
+        assertEquals(FailureCode.IO_FAILURE, failure.failure.code)
+        assertTrue(failure.failure.message.contains("atomic replacement is not supported"))
+        assertTrue(failure.failure.message.contains("temporary sibling cleanup failed"))
+        assertFalse(failure.failure.message.contains(root.toString()))
+        assertFalse(failure.failure.message.contains("primary atomic move failure"))
+        assertContentEquals("old bytes\n".encodeToByteArray(), Files.readAllBytes(target))
+    }
+
+    @Test
     fun `harness command report uses the injected detector PATH`() {
         val root = Files.createTempDirectory("agent-integration-injected-path-")
         val executableDirectory = Files.createTempDirectory("agent-integration-detector-path-")

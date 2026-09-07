@@ -25,7 +25,7 @@
 ## Concern for final review
 
 - Resolved in fix round 1: `init --force` now uses exactly the provider set recorded by a valid manifest, so a newly available provider cannot expand repair ownership or overwrite an unowned projection path. Plain non-force initialization retains the approved additive discovery behavior.
-- Deferred minor from Task 4: temporary-sibling deletion remains best-effort when cleanup itself fails. This round did not touch `ContainedIntegrationFiles`; final review must decide whether the original `IO_FAILURE` plus a leaked temporary sibling needs combined reporting.
+- Resolved in fix round 3: temporary-sibling cleanup remains non-recursive, but failure is now observable through a fixed, portable suffix that preserves the primary failure category without exposing paths or raw exception content.
 
 ## Fix round 1: recorded ownership and deterministic regeneration
 
@@ -40,3 +40,10 @@
 - GREEN (focused): controller-performed safety/doctor verification exited `0` with `BUILD SUCCESSFUL in 36s`; all 29 scenarios passed with 12 actionable tasks (3 executed, 9 up-to-date).
 - GREEN (dependent API/module): controller-performed `:sdd-agent-api:test :sdd-agent-local-cli:test` exited `0` with `BUILD SUCCESSFUL in 24s` and 12 actionable tasks (1 executed, 11 up-to-date).
 - Fix: read-only inspection compares each owned file against both the current deterministic bytes and its recorded hash, emitting each stable plan path once when either comparison drifts.
+
+## Fix round 3: temporary-sibling cleanup failure reporting
+
+- RED: controller-performed focused verification exited `1` with `BUILD FAILED in 36s`; production compiled and exactly one cleanup-failure regression failed because the atomic move path silently swallowed a non-empty temporary-directory cleanup failure.
+- GREEN (focused): controller-performed cleanup regression exited `0` with `BUILD SUCCESSFUL in 27s`; 1/1 scenario passed with 12 actionable tasks (4 executed, 8 up-to-date).
+- GREEN (complete local module): controller-performed `:sdd-agent-local-cli:test` exited `0` with `BUILD SUCCESSFUL in 34s` and 12 actionable tasks (1 executed, 11 up-to-date).
+- Fix: the atomic-move, I/O, and security failure branches preserve their fixed primary category and append `temporary sibling cleanup failed` only if single-path cleanup fails. No cleanup exception text, absolute path, or recursive deletion is used.
