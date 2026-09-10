@@ -171,6 +171,42 @@ class AgentIntegrationSafetyTest {
     }
 
     @Test
+    fun `check redacts credential-like manifest paths and unsupported provider identifiers`() {
+        val root = Files.createTempDirectory("agent-check-redacted-diagnostics-")
+        val service = serviceWithAvailableExecutables("claude")
+        assertIs<SddResult.Success<AgentIntegrationReport>>(service.initialize(root))
+        val marker = "credential-marker-should-not-escape"
+        rewriteManifest(root) { manifest ->
+            manifest.copy(contract = manifest.contract.copy(path = "/$marker/skill.md"))
+        }
+
+        val absolutePathFailure = assertIs<SddResult.Failure>(service.check(root))
+
+        assertEquals(FailureCode.INTEGRATION_DATA_INVALID, absolutePathFailure.failure.code)
+        assertFalse(absolutePathFailure.failure.message.contains(marker))
+        val providerRoot = Files.createTempDirectory("agent-check-redacted-provider-")
+        assertIs<SddResult.Success<AgentIntegrationReport>>(service.initialize(providerRoot))
+        rewriteManifest(providerRoot) { manifest -> manifest.copy(providers = manifest.providers.map { it.copy(id = marker) }) }
+        val unsupportedProviderFailure = assertIs<SddResult.Failure>(service.check(providerRoot))
+        assertEquals(FailureCode.INTEGRATION_DATA_INVALID, unsupportedProviderFailure.failure.code)
+        assertFalse(unsupportedProviderFailure.failure.message.contains(marker))
+    }
+
+    @Test
+    fun `check rejects blank manifest provider identifiers without mutation`() {
+        val root = Files.createTempDirectory("agent-check-blank-provider-")
+        val service = serviceWithAvailableExecutables("claude")
+        assertIs<SddResult.Success<AgentIntegrationReport>>(service.initialize(root))
+        rewriteManifest(root) { manifest -> manifest.copy(providers = manifest.providers.map { it.copy(id = " ") }) }
+        val beforeCheck = snapshotEveryEntry(root)
+
+        val result = assertIs<SddResult.Failure>(service.check(root))
+
+        assertEquals(FailureCode.INTEGRATION_DATA_INVALID, result.failure.code)
+        assertEquals(beforeCheck, snapshotEveryEntry(root))
+    }
+
+    @Test
     fun `check accepts configured provider missing from this machine without mutation`() {
         val root = Files.createTempDirectory("agent-check-configured-missing-")
         val initialized = serviceWithAvailableExecutables("claude")

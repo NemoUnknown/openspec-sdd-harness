@@ -28,6 +28,9 @@ public class SddCli(
         err: PrintStream,
     ): Int =
         when {
+            format == CliOutputFormat.JSON && arguments.firstOrNull() == "init" -> {
+                usage(format, "init", "Usage: sdd init is not available with --format json", out, err)
+            }
             arguments.size == 2 && arguments[0] == "next" -> nextCommand.run(workingDirectory, arguments[1], format, out, err)
             arguments.size == 3 && arguments[0] == "submit" -> submitCommand.run(workingDirectory, arguments[1], Path.of(arguments[2]), format, out, err)
             arguments.size == 2 && arguments[0] == "status" -> statusCommand.run(workingDirectory, arguments[1], format, out, err)

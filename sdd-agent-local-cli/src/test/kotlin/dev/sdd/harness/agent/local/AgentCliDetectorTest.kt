@@ -140,6 +140,27 @@ class AgentCliDetectorTest {
         assertEquals(65_536, oversized.capturedBytes)
         assertNull(oversized.version)
     }
+
+    @Test
+    fun `rejects version tokens with credential-like or unrelated suffixes`() {
+        val directory = executableDirectory("suspicious-version", "fixture")
+        val tokenLike = AgentCliDetector(directory.toString(), FakeProbe.success("token=1.2.3-reviewCredential\n"))
+            .detect(provider)
+        val unrelatedSuffix = AgentCliDetector(directory.toString(), FakeProbe.success("fixture 1.2.3-secret_token\n"))
+            .detect(provider)
+
+        assertNull(tokenLike.version)
+        assertNull(unrelatedSuffix.version)
+    }
+
+    @Test
+    fun `continues accepting normal compact version formats`() {
+        val directory = executableDirectory("normal-version", "fixture")
+        val detected = AgentCliDetector(directory.toString(), FakeProbe.success("fixture 1.2.3-rc.1\n"))
+            .detect(provider)
+
+        assertEquals("1.2.3-rc.1", detected.version)
+    }
 }
 
 class ProcessAgentCliProbeTest {
@@ -219,6 +240,22 @@ class ProcessAgentCliProbeTest {
             future.cancel(true)
             executor.shutdownNow()
             executor.awaitTermination(5, TimeUnit.SECONDS)
+        }
+    }
+
+    @Test
+    fun `uses one bounded deadline when a successful parent leaves stdout to a descendant`() {
+        val descendantPidFile = Files.createTempFile("agent-cli-output-descendant-", ".pid")
+        val startedAt = System.nanoTime()
+        val outcome = ProcessAgentCliProbe(Duration.ofSeconds(1), 65_536)
+            .run(java, fixtureArguments("success-with-output-descendant", descendantPidFile.toString()))
+        val elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000
+
+        try {
+            assertIs<ProbeOutcome.TimedOut>(outcome)
+            assertTrue(elapsedMillis < 5_000, "Probe exceeded its bounded deadline: ${elapsedMillis}ms")
+        } finally {
+            destroyFixtureProcess(descendantPidFile)
         }
     }
 

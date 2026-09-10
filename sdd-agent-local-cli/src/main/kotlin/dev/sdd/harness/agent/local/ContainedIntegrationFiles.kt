@@ -5,6 +5,7 @@ import dev.sdd.harness.core.error.SddFailure
 import dev.sdd.harness.core.error.SddResult
 import java.io.IOException
 import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.NoSuchFileException
@@ -19,19 +20,18 @@ internal interface IntegrationFileAccess {
 }
 
 internal fun interface AtomicIntegrationMove {
-    fun move(temporary: Path, target: Path, replace: Boolean)
+    /**
+     * Test seam invoked after the temporary sibling has been prepared but before it is published.
+     * Publishing itself stays owned by this class so callers cannot accidentally turn an
+     * exclusive create into a replacing move.
+     */
+    fun beforeMove(temporary: Path, target: Path, replace: Boolean)
 }
 
 public class ContainedIntegrationFiles internal constructor(
     private val atomicMove: AtomicIntegrationMove,
 ) : IntegrationFileAccess {
-    public constructor() : this(AtomicIntegrationMove { temporary, target, replace ->
-        if (replace) {
-            Files.move(temporary, target, ATOMIC_MOVE, REPLACE_EXISTING)
-        } else {
-            Files.move(temporary, target, ATOMIC_MOVE)
-        }
-    })
+    public constructor() : this(AtomicIntegrationMove { _, _, _ -> })
 
     override fun readContained(root: Path, relativePath: Path): SddResult<ByteArray?> {
         val target = when (val resolution = containedTarget(root, relativePath)) {
@@ -48,15 +48,15 @@ public class ContainedIntegrationFiles internal constructor(
                     LinkOption.NOFOLLOW_LINKS,
                 )
                 when {
-                    attributes.isSymbolicLink -> ioFailure("integration target is a symbolic link: $relativePath")
-                    !attributes.isRegularFile -> ioFailure("integration target is not a regular file: $relativePath")
+                    attributes.isSymbolicLink -> ioFailure("integration target is a symbolic link")
+                    !attributes.isRegularFile -> ioFailure("integration target is not a regular file")
                     else -> SddResult.Success(Files.readAllBytes(target))
                 }
             }
         } catch (exception: IOException) {
-            ioFailure("could not read integration target $relativePath: ${exception.message}")
+            ioFailure("could not read integration target")
         } catch (exception: SecurityException) {
-            ioFailure("could not read integration target $relativePath: ${exception.message}")
+            ioFailure("could not read integration target")
         }
     }
 
@@ -65,15 +65,16 @@ public class ContainedIntegrationFiles internal constructor(
             is SddResult.Failure -> return resolution
             is SddResult.Success -> resolution.value
         }
-        when (val existing = readContained(root, relativePath)) {
+        val expectedExisting = when (val existing = readContained(root, relativePath)) {
             is SddResult.Failure -> return existing
             is SddResult.Success -> {
                 if (existing.value != null && existing.value.contentEquals(content)) return SddResult.Success(Unit)
                 if (existing.value != null && !replace) {
                     return SddResult.Failure(
-                        SddFailure(FailureCode.INTEGRATION_CONFLICT, "integration target already differs: $relativePath"),
+                        SddFailure(FailureCode.INTEGRATION_CONFLICT, "integration target already differs"),
                     )
                 }
+                existing.value
             }
         }
 
@@ -85,47 +86,64 @@ public class ContainedIntegrationFiles internal constructor(
             }
             Files.createTempFile(validatedTarget.parent, ".${validatedTarget.fileName}.sdd-", ".tmp")
         } catch (exception: IOException) {
-            return ioFailure("could not prepare integration target $relativePath: ${exception.message}")
+            return ioFailure("could not prepare integration target")
         } catch (exception: SecurityException) {
-            return ioFailure("could not prepare integration target $relativePath: ${exception.message}")
+            return ioFailure("could not prepare integration target")
         }
 
         try {
             Files.write(temporary, content)
-            atomicMove.move(temporary, target, replace)
+            atomicMove.beforeMove(temporary, target, replace)
+            if (expectedExisting != null) {
+                val current = when (val read = readContained(root, relativePath)) {
+                    is SddResult.Failure -> return read
+                    is SddResult.Success -> read.value
+                }
+                if (current == null || !current.contentEquals(expectedExisting)) {
+                    return conflictAfterCleanup(temporary)
+                }
+                Files.move(temporary, target, ATOMIC_MOVE, REPLACE_EXISTING)
+            } else {
+                // A hard-link creation is an exclusive directory-entry publication: unlike
+                // ATOMIC_MOVE, it never replaces a target another process created meanwhile.
+                Files.createLink(target, temporary)
+                Files.deleteIfExists(temporary)
+            }
             return SddResult.Success(Unit)
+        } catch (_: FileAlreadyExistsException) {
+            return conflictAfterCleanup(temporary)
         } catch (exception: AtomicMoveNotSupportedException) {
-            return ioFailure("atomic replacement is not supported for integration target $relativePath${cleanupSuffix(temporary)}")
+            return ioFailure("atomic replacement is not supported for integration target${cleanupSuffix(temporary)}")
         } catch (exception: IOException) {
-            return ioFailure("could not install integration target $relativePath${cleanupSuffix(temporary)}")
+            return ioFailure("could not install integration target${cleanupSuffix(temporary)}")
         } catch (exception: SecurityException) {
-            return ioFailure("could not install integration target $relativePath${cleanupSuffix(temporary)}")
+            return ioFailure("could not install integration target${cleanupSuffix(temporary)}")
         }
     }
 
     private fun containedTarget(root: Path, relativePath: Path): SddResult<Path> {
-        if (relativePath.isAbsolute) return invalidPath("integration path must be relative: $relativePath")
+        if (relativePath.isAbsolute) return invalidPath("integration path must be relative")
         val normalizedRelative = relativePath.normalize()
-        if (normalizedRelative.startsWith("..")) return invalidPath("integration path escapes the repository: $relativePath")
+        if (normalizedRelative.startsWith("..")) return invalidPath("integration path escapes the repository")
 
         val normalizedRoot = root.toAbsolutePath().normalize()
         val target = normalizedRoot.resolve(normalizedRelative).normalize()
-        if (!target.startsWith(normalizedRoot)) return invalidPath("integration path escapes the repository: $relativePath")
+        if (!target.startsWith(normalizedRoot)) return invalidPath("integration path escapes the repository")
 
         val rootAttributes = try {
             Files.readAttributes(normalizedRoot, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
         } catch (exception: IOException) {
-            return ioFailure("could not inspect repository root $normalizedRoot: ${exception.message}")
+            return ioFailure("could not inspect repository root")
         } catch (exception: SecurityException) {
-            return ioFailure("could not inspect repository root $normalizedRoot: ${exception.message}")
+            return ioFailure("could not inspect repository root")
         }
         if (rootAttributes.isSymbolicLink || !rootAttributes.isDirectory) {
-            return ioFailure("repository root is not a real directory: $normalizedRoot")
+            return ioFailure("repository root is not a real directory")
         }
         val realRoot = try {
             normalizedRoot.toRealPath(LinkOption.NOFOLLOW_LINKS)
         } catch (exception: IOException) {
-            return ioFailure("could not resolve repository root $normalizedRoot: ${exception.message}")
+            return ioFailure("could not resolve repository root")
         }
 
         var ancestor = normalizedRoot
@@ -136,18 +154,18 @@ public class ContainedIntegrationFiles internal constructor(
             } catch (_: NoSuchFileException) {
                 break
             } catch (exception: IOException) {
-                return ioFailure("could not inspect integration path $relativePath: ${exception.message}")
+                return ioFailure("could not inspect integration path")
             } catch (exception: SecurityException) {
-                return ioFailure("could not inspect integration path $relativePath: ${exception.message}")
+                return ioFailure("could not inspect integration path")
             }
-            if (attributes.isSymbolicLink) return ioFailure("integration path contains a symbolic link: $relativePath")
+            if (attributes.isSymbolicLink) return ioFailure("integration path contains a symbolic link")
             val realAncestor = try {
                 ancestor.toRealPath(LinkOption.NOFOLLOW_LINKS)
             } catch (exception: IOException) {
-                return ioFailure("could not resolve integration path $relativePath: ${exception.message}")
+                return ioFailure("could not resolve integration path")
             }
             if (!realAncestor.startsWith(realRoot)) {
-                return ioFailure("integration path escapes the repository: $relativePath")
+                return ioFailure("integration path escapes the repository")
             }
         }
         return SddResult.Success(target)
@@ -155,6 +173,14 @@ public class ContainedIntegrationFiles internal constructor(
 
     private fun cleanupSuffix(temporary: Path): String =
         if (runCatching { Files.deleteIfExists(temporary) }.isSuccess) "" else "; temporary sibling cleanup failed"
+
+    private fun conflictAfterCleanup(temporary: Path): SddResult.Failure =
+        SddResult.Failure(
+            SddFailure(
+                FailureCode.INTEGRATION_CONFLICT,
+                "integration target changed during installation${cleanupSuffix(temporary)}",
+            ),
+        )
 
     private fun invalidPath(message: String): SddResult.Failure =
         SddResult.Failure(SddFailure(FailureCode.INTEGRATION_DATA_INVALID, message))

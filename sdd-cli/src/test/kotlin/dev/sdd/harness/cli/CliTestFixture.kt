@@ -104,7 +104,7 @@ internal class CliTestFixture private constructor(
     companion object {
         fun create(
             executionId: ExecutionId? = null,
-            detectedAgentVersionOutput: String = "fixture 1.2.3\\n",
+            detectedAgentVersionOutput: String = "fixture 1.2.3\n",
         ): CliTestFixture = CliTestFixture(FixtureProject.gitRepository(), executionId, detectedAgentVersionOutput)
     }
 }

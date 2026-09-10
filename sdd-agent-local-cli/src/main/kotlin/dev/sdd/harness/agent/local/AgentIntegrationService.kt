@@ -215,6 +215,9 @@ public class AgentIntegrationService internal constructor(
         }
         if (!isSha256(manifest.contract.sha256)) return integrationDataFailure("integration manifest has an invalid sha256")
 
+        if (manifest.providers.any { it.id.isBlank() }) {
+            return integrationDataFailure("integration manifest contains an invalid provider id")
+        }
         val providerIds = manifest.providers.map { AgentId(it.id) }
         if (providerIds != providerIds.sortedBy { it.value } || providerIds.distinct().size != providerIds.size) {
             return integrationDataFailure("integration manifest provider IDs must be sorted and unique")
@@ -236,7 +239,7 @@ public class AgentIntegrationService internal constructor(
                 return integrationDataFailure("integration manifest file paths must be sorted and unique")
             }
             providersById[AgentId(provider.id)]
-                ?: return integrationDataFailure("integration manifest names an unsupported provider: ${provider.id}")
+                ?: return integrationDataFailure("integration manifest names an unsupported provider")
         }
         val plan = AgentIntegrationPlan.create("sdd", configuredProviders)
         val expectedManifest = AgentIntegrationJson.decodeManifest(plan.manifestBytes)
@@ -266,11 +269,11 @@ public class AgentIntegrationService internal constructor(
         val path = try {
             Path.of(value)
         } catch (_: InvalidPathException) {
-            return integrationDataFailure("integration manifest path is invalid: $value")
+            return integrationDataFailure("integration manifest path is invalid")
         }
-        if (path.isAbsolute) return integrationDataFailure("integration manifest path must be relative: $value")
+        if (path.isAbsolute) return integrationDataFailure("integration manifest path must be relative")
         if (path.any { it.toString() == ".." }) {
-            return integrationDataFailure("integration manifest path escapes the repository: $value")
+            return integrationDataFailure("integration manifest path escapes the repository")
         }
         val normalized = path.normalize()
         if (normalized.startsWith("..")) return integrationDataFailure("integration manifest path escapes the repository: $value")

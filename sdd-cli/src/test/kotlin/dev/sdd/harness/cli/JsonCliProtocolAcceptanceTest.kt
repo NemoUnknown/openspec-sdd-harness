@@ -152,6 +152,29 @@ class JsonCliProtocolAcceptanceTest {
     }
 
     @Test
+    fun `JSON doctor reports a blank manifest provider id as one portable data failure without mutation`() {
+        val fixture = CliTestFixture.create()
+        assertEquals(0, fixture.run("init").exitCode)
+        val manifest = fixture.root.resolve(".sdd/agent-integration.json")
+        Files.writeString(
+            manifest,
+            Files.readString(manifest).replace("\"id\": \"claude-code\"", "\"id\": \"   \""),
+        )
+        val beforeDoctor = snapshotRepository(fixture.root)
+
+        val response = fixture.run("--format", "json", "doctor").jsonResponse(expectedExitCode = 1)
+
+        assertEquals(1, response.getValue("formatVersion").toString().toInt())
+        assertEquals("\"doctor\"", response.getValue("command").toString())
+        assertEquals("false", response.getValue("ok").toString())
+        val failure = response.getValue("failure") as JsonObject
+        assertEquals("\"INTEGRATION_DATA_INVALID\"", failure.getValue("code").toString())
+        assertFalse(response.toString().contains("   "))
+        assertFalse(response.toString().contains("Exception"))
+        assertEquals(beforeDoctor, snapshotRepository(fixture.root))
+    }
+
+    @Test
     fun `JSON next serializes a missing OpenSpec change as a domain failure`() {
         val fixture = CliTestFixture.create()
         fixture.proposal.deleteExisting()
@@ -200,6 +223,29 @@ class JsonCliProtocolAcceptanceTest {
             ),
             response,
         )
+    }
+
+    @Test
+    fun `JSON init variants are rejected as non-protocol usage without mutation`() {
+        listOf(
+            listOf("init"),
+            listOf("init", "--check"),
+            listOf("init", "--force"),
+        ).forEach { initArguments ->
+            val fixture = CliTestFixture.create()
+            val before = snapshotRepository(fixture.root)
+
+            val response = fixture.run("--format", "json", *initArguments.toTypedArray())
+                .jsonResponse(expectedExitCode = 2)
+
+            assertEquals("1", response.getValue("formatVersion").toString())
+            assertEquals("\"init\"", response.getValue("command").toString())
+            assertEquals("false", response.getValue("ok").toString())
+            val failure = response.getValue("failure") as JsonObject
+            assertEquals("\"USAGE_ERROR\"", failure.getValue("code").toString())
+            assertTrue(failure.getValue("message").toString().contains("--format json"))
+            assertEquals(before, snapshotRepository(fixture.root))
+        }
     }
 
     @Test

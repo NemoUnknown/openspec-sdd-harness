@@ -39,7 +39,8 @@ public class AgentCliDetector internal constructor(
     private val probe: AgentCliProbe,
 ) {
     private companion object {
-        val VERSION_TOKEN = Regex("""(?<![A-Za-z0-9])(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){1,3}(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?![A-Za-z0-9])""")
+        val VERSION_TOKEN = Regex("""^v?((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){1,3}(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?)$""")
+        val VERSION_PREFIX = Regex("""^[A-Za-z][A-Za-z0-9-]*$""")
         const val MAX_VERSION_LENGTH = 64
     }
 
@@ -78,9 +79,17 @@ public class AgentCliDetector internal constructor(
         locateExecutable(executableNames, path)
 
     private fun extractVersion(output: ByteArray): String? {
-        val firstLine = output.decodeToString().lineSequence().firstOrNull() ?: return null
-        return VERSION_TOKEN.find(firstLine)
-            ?.value
+        val tokens = output.decodeToString().lineSequence().firstOrNull()
+            ?.trim()
+            ?.split(Regex("""\s+"""))
+            ?: return null
+        val candidate = when (tokens.size) {
+            1 -> tokens.single()
+            2 -> tokens[1].takeIf { VERSION_PREFIX.matches(tokens[0]) } ?: return null
+            else -> return null
+        }
+        return VERSION_TOKEN.matchEntire(candidate)
+            ?.groupValues?.get(1)
             ?.takeIf { it.length <= MAX_VERSION_LENGTH }
     }
 }
@@ -128,6 +137,7 @@ internal class ProcessAgentCliProbe(
             runCatching { reader.readFully() }
         }
 
+        val deadline = System.nanoTime() + timeout.toNanos()
         val completed = try {
             process.waitFor(timeout.toNanos(), TimeUnit.NANOSECONDS)
         } catch (_: InterruptedException) {
@@ -141,7 +151,12 @@ internal class ProcessAgentCliProbe(
             return ProbeOutcome.TimedOut
         }
 
-        joinUninterruptibly(readerThread)
+        joinUntil(readerThread, deadline)
+        if (readerThread.isAlive) {
+            closeProcessStreams(process)
+            joinUntil(readerThread, System.nanoTime() + READER_CLOSE_WAIT_NANOS)
+            return ProbeOutcome.TimedOut
+        }
         closeProcessStreams(process)
         return ProbeOutcome.Completed(process.exitValue(), reader.output(), reader.truncated)
     }
