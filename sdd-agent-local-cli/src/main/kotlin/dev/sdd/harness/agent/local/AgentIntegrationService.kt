@@ -51,6 +51,9 @@ public class AgentIntegrationService internal constructor(
             is SddResult.Failure -> return read
             is SddResult.Success -> read.value
         }
+        if (!sameContent(priorContents.getValue(MANIFEST_PATH), existing.manifestContent)) {
+            return integrationConflict("integration manifest changed during initialization")
+        }
         for (file in plan.files) {
             val prior = priorContents.getValue(file.relativePath) ?: continue
             if (prior.contentEquals(file.content)) continue
@@ -86,7 +89,7 @@ public class AgentIntegrationService internal constructor(
             root,
             manifest.relativePath,
             manifest.content,
-            priorContents.getValue(MANIFEST_PATH),
+            existing.manifestContent,
         )) {
             is SddResult.Failure -> return installed
             is SddResult.Success -> Unit
@@ -147,11 +150,13 @@ public class AgentIntegrationService internal constructor(
         is SddResult.Success -> {
             val bytes = manifest.value
             if (bytes == null) {
-                SddResult.Success(ExistingIntegration(emptySet(), null))
+                SddResult.Success(ExistingIntegration(emptySet(), null, null))
             } else {
                 when (val verified = verifyManifest(bytes)) {
                     is SddResult.Failure -> verified
-                    is SddResult.Success -> SddResult.Success(ExistingIntegration(verified.value.configuredProviderIds, verified.value))
+                    is SddResult.Success -> SddResult.Success(
+                        ExistingIntegration(verified.value.configuredProviderIds, verified.value, bytes),
+                    )
                 }
             }
         }
@@ -334,6 +339,9 @@ public class AgentIntegrationService internal constructor(
 
     private fun isSha256(value: String): Boolean = SHA_256.matches(value)
 
+    private fun sameContent(first: ByteArray?, second: ByteArray?): Boolean =
+        if (first == null || second == null) first == null && second == null else first.contentEquals(second)
+
     private fun sha256(content: ByteArray): String = MessageDigest.getInstance("SHA-256")
         .digest(content)
         .joinToString("") { "%02x".format(it) }
@@ -350,6 +358,7 @@ public class AgentIntegrationService internal constructor(
     private data class ExistingIntegration(
         val configuredProviderIds: Set<AgentId>,
         val verified: VerifiedIntegration?,
+        val manifestContent: ByteArray?,
     )
 
     private data class VerifiedIntegration(

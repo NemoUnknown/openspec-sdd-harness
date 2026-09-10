@@ -461,6 +461,39 @@ class AgentIntegrationSafetyTest {
     }
 
     @Test
+    fun `plain initialization conflicts when manifest changes between verification and plan preflight`() {
+        val root = Files.createTempDirectory("agent-manifest-verification-preflight-")
+        val contractPath = Path.of(".sdd/skills/sdd-feature.md")
+        val projectionPath = Path.of(".fixture/skills/sdd-feature/SKILL.md")
+        val manifestPath = Path.of(".sdd/agent-integration.json")
+        val priorProjection = "prior generated projection\n".encodeToByteArray()
+        val currentProjection = "current generated projection\n".encodeToByteArray()
+        val concurrentManifest = "concurrent user manifest bytes\n".encodeToByteArray()
+        val priorProvider = versionedProvider("fixture", "fixture", priorProjection.decodeToString())
+        val currentProvider = versionedProvider("fixture", "fixture", currentProjection.decodeToString())
+        assertIs<SddResult.Success<AgentIntegrationReport>>(
+            serviceWithProviders(listOf(priorProvider), setOf("fixture")).initialize(root),
+        )
+        val verifiedManifest = AgentIntegrationJson.decodeManifest(Files.readAllBytes(root.resolve(manifestPath)))
+        assertEquals(sha256(priorProjection), verifiedManifest.providers.single().files.single().sha256)
+        val priorContract = Files.readAllBytes(root.resolve(contractPath))
+        val files = WriteBeforeSecondManifestReadFileAccess(
+            delegate = ContainedIntegrationFiles(),
+            manifestPath = manifestPath,
+            concurrentContent = concurrentManifest,
+        )
+        val service = serviceWithProviders(listOf(currentProvider), setOf("fixture"), files)
+
+        val result = service.initialize(root, force = false)
+
+        val failure = assertIs<SddResult.Failure>(result)
+        assertEquals(FailureCode.INTEGRATION_CONFLICT, failure.failure.code)
+        assertContentEquals(priorContract, Files.readAllBytes(root.resolve(contractPath)))
+        assertContentEquals(priorProjection, Files.readAllBytes(root.resolve(projectionPath)))
+        assertContentEquals(concurrentManifest, Files.readAllBytes(root.resolve(manifestPath)))
+    }
+
+    @Test
     fun `force regenerates a structurally valid prior projection within recorded ownership`() {
         val root = Files.createTempDirectory("agent-force-regenerate-prior-")
         val oldProvider = versionedProvider("fixture", "fixture", "old projection\n")
@@ -599,6 +632,28 @@ class AgentIntegrationSafetyTest {
             }
             return delegate.install(root, relativePath, content, expectedExisting)
         }
+    }
+
+    private class WriteBeforeSecondManifestReadFileAccess(
+        private val delegate: IntegrationFileAccess,
+        private val manifestPath: Path,
+        private val concurrentContent: ByteArray,
+    ) : IntegrationFileAccess {
+        private var manifestReadCount: Int = 0
+
+        override fun readContained(root: Path, relativePath: Path): SddResult<ByteArray?> {
+            if (relativePath == manifestPath && ++manifestReadCount == 2) {
+                Files.write(root.resolve(relativePath), concurrentContent)
+            }
+            return delegate.readContained(root, relativePath)
+        }
+
+        override fun install(
+            root: Path,
+            relativePath: Path,
+            content: ByteArray,
+            expectedExisting: ByteArray?,
+        ): SddResult<Unit> = delegate.install(root, relativePath, content, expectedExisting)
     }
 
     private fun versionedProvider(

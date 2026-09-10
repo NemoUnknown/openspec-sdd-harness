@@ -440,3 +440,12 @@ This log records the focused command and intended failure observed before each p
 - GREEN (final affected suite): controller-performed the affected-module suite with `BUILD SUCCESSFUL in 57s`; 32 actionable tasks were reported (2 executed, 30 up-to-date).
 - GREEN (final clean repository check): controller-performed `clean check` with `BUILD SUCCESSFUL in 1m 14s`; 44 actionable tasks were reported (24 executed, 20 from cache).
 - Scope note: this closes the service-to-install snapshot gap. The unavoidable final portable-Java check-to-rename interval is unchanged and is not claimed as solved.
+
+#### Final branch review fix round 3: verified manifest state
+
+- RED (focused): controller-performed the single manifest verification-to-preflight race regression; 1/1 test failed because ordinary initialization returned `Success` instead of the required failure after the manifest changed between reads. Result: `BUILD FAILED in 19s`; 12 actionable tasks (1 executed, 11 up-to-date).
+- Fix: the private `ExistingIntegration` state now retains the exact initially verified manifest bytes, with `null` representing authorized absence. Plan preflight must observe the same manifest state before any install begins, and the original authorized snapshot is passed through to the final manifest installation. A concurrent manifest appearance, disappearance, or byte change returns `INTEGRATION_CONFLICT` and preserves the current manifest without writing the contract, provider projection, or manifest.
+- GREEN (focused): controller-performed `AgentIntegrationServiceTest` plus `AgentIntegrationSafetyTest`; all 43/43 tests passed with `BUILD SUCCESSFUL in 17s`, and all 12 actionable tasks were up-to-date.
+- GREEN (affected suite): controller-performed the affected-module suite with `BUILD SUCCESSFUL in 58s`; 32 actionable tasks were reported (4 executed, 28 up-to-date).
+- GREEN (clean repository check): controller-performed `clean check` with `BUILD SUCCESSFUL in 43s`; 44 actionable tasks were reported (22 executed, 22 from cache).
+- Scope note: the fix closes the manifest verification-to-preflight snapshot gap and composes with the existing install snapshot check. It does not claim a portable compare-and-swap for the final check-to-rename interval.
