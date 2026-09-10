@@ -1,5 +1,7 @@
 # Install and Connect Local CLI Agents
 
+English | [Русский](install-and-connect-cli-agents.ru.md)
+
 This guide connects the SDD harness to Claude Code and/or Qwen Code in one Git repository. The agent stays in control of its own process and permissions; it invokes `sdd`, while the harness remains the authority for workflow state, gates, evidence, and completion.
 
 ## Prerequisites
