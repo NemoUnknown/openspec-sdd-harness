@@ -16,7 +16,14 @@ import java.nio.file.attribute.BasicFileAttributes
 
 internal interface IntegrationFileAccess {
     fun readContained(root: Path, relativePath: Path): SddResult<ByteArray?>
-    fun install(root: Path, relativePath: Path, content: ByteArray, replace: Boolean): SddResult<Unit>
+
+    /** [expectedExisting] is the exact caller-authorized content; `null` means the target was absent. */
+    fun install(
+        root: Path,
+        relativePath: Path,
+        content: ByteArray,
+        expectedExisting: ByteArray?,
+    ): SddResult<Unit>
 }
 
 internal fun interface AtomicIntegrationMove {
@@ -60,23 +67,24 @@ public class ContainedIntegrationFiles internal constructor(
         }
     }
 
-    override fun install(root: Path, relativePath: Path, content: ByteArray, replace: Boolean): SddResult<Unit> {
+    override fun install(
+        root: Path,
+        relativePath: Path,
+        content: ByteArray,
+        expectedExisting: ByteArray?,
+    ): SddResult<Unit> {
         val target = when (val resolution = containedTarget(root, relativePath)) {
             is SddResult.Failure -> return resolution
             is SddResult.Success -> resolution.value
         }
-        val expectedExisting = when (val existing = readContained(root, relativePath)) {
+        val actualExisting = when (val existing = readContained(root, relativePath)) {
             is SddResult.Failure -> return existing
-            is SddResult.Success -> {
-                if (existing.value != null && existing.value.contentEquals(content)) return SddResult.Success(Unit)
-                if (existing.value != null && !replace) {
-                    return SddResult.Failure(
-                        SddFailure(FailureCode.INTEGRATION_CONFLICT, "integration target already differs"),
-                    )
-                }
-                existing.value
-            }
+            is SddResult.Success -> existing.value
         }
+        if (!matchesExpectedTarget(actualExisting, expectedExisting)) {
+            return integrationConflict("integration target changed during installation")
+        }
+        if (actualExisting?.contentEquals(content) == true) return SddResult.Success(Unit)
 
         val temporary = try {
             Files.createDirectories(target.parent)
@@ -93,10 +101,10 @@ public class ContainedIntegrationFiles internal constructor(
 
         try {
             Files.write(temporary, content)
-            atomicMove.beforeMove(temporary, target, replace)
+            atomicMove.beforeMove(temporary, target, expectedExisting != null)
             if (expectedExisting != null) {
                 val current = when (val read = readContained(root, relativePath)) {
-                    is SddResult.Failure -> return read
+                    is SddResult.Failure -> return failureAfterCleanup(temporary, read)
                     is SddResult.Success -> read.value
                 }
                 if (current == null || !current.contentEquals(expectedExisting)) {
@@ -174,13 +182,24 @@ public class ContainedIntegrationFiles internal constructor(
     private fun cleanupSuffix(temporary: Path): String =
         if (runCatching { Files.deleteIfExists(temporary) }.isSuccess) "" else "; temporary sibling cleanup failed"
 
-    private fun conflictAfterCleanup(temporary: Path): SddResult.Failure =
+    private fun matchesExpectedTarget(
+        actual: ByteArray?,
+        expected: ByteArray?,
+    ): Boolean = if (expected == null) actual == null else actual?.contentEquals(expected) == true
+
+    private fun failureAfterCleanup(temporary: Path, primary: SddResult.Failure): SddResult.Failure =
         SddResult.Failure(
-            SddFailure(
-                FailureCode.INTEGRATION_CONFLICT,
-                "integration target changed during installation${cleanupSuffix(temporary)}",
-            ),
+            primary.failure.copy(message = primary.failure.message + cleanupSuffix(temporary)),
         )
+
+    private fun conflictAfterCleanup(temporary: Path): SddResult.Failure =
+        failureAfterCleanup(
+            temporary,
+            integrationConflict("integration target changed during installation"),
+        )
+
+    private fun integrationConflict(message: String): SddResult.Failure =
+        SddResult.Failure(SddFailure(FailureCode.INTEGRATION_CONFLICT, message))
 
     private fun invalidPath(message: String): SddResult.Failure =
         SddResult.Failure(SddFailure(FailureCode.INTEGRATION_DATA_INVALID, message))

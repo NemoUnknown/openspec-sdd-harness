@@ -193,6 +193,31 @@ class AgentIntegrationSafetyTest {
     }
 
     @Test
+    fun `check redacts non-normalized and traversal manifest path diagnostics`() {
+        val marker = "credential-marker-should-not-escape"
+        listOf(
+            "./$marker/skill.md",
+            ".sdd/skills/../../$marker/skill.md",
+        ).forEach { rawPath ->
+            val root = Files.createTempDirectory("agent-check-redacted-path-")
+            val service = serviceWithAvailableExecutables("claude")
+            assertIs<SddResult.Success<AgentIntegrationReport>>(service.initialize(root))
+            rewriteManifest(root) { manifest ->
+                manifest.copy(contract = manifest.contract.copy(path = rawPath))
+            }
+
+            val failure = assertIs<SddResult.Failure>(service.check(root))
+
+            assertEquals(FailureCode.INTEGRATION_DATA_INVALID, failure.failure.code)
+            assertFalse(failure.failure.message.contains(rawPath), failure.failure.message)
+            assertFalse(failure.failure.message.contains(marker), failure.failure.message)
+            assertFalse(failure.failure.message.contains(root.toString()), failure.failure.message)
+            assertFalse(failure.failure.message.contains("Exception"), failure.failure.message)
+            assertFalse(Regex("""\bat\s+\S+\(""").containsMatchIn(failure.failure.message), failure.failure.message)
+        }
+    }
+
+    @Test
     fun `check rejects blank manifest provider identifiers without mutation`() {
         val root = Files.createTempDirectory("agent-check-blank-provider-")
         val service = serviceWithAvailableExecutables("claude")
@@ -406,6 +431,36 @@ class AgentIntegrationSafetyTest {
     }
 
     @Test
+    fun `plain initialization rejects content changed after ownership authorization`() {
+        val root = Files.createTempDirectory("agent-authorization-install-handoff-")
+        val relativePath = Path.of(".fixture/skills/sdd-feature/SKILL.md")
+        val priorContent = "prior generated projection\n".encodeToByteArray()
+        val currentContent = "current generated projection\n".encodeToByteArray()
+        val concurrentContent = "concurrent user content\n".encodeToByteArray()
+        val priorProvider = versionedProvider("fixture", "fixture", priorContent.decodeToString())
+        val currentProvider = versionedProvider("fixture", "fixture", currentContent.decodeToString())
+        assertIs<SddResult.Success<AgentIntegrationReport>>(
+            serviceWithProviders(listOf(priorProvider), setOf("fixture")).initialize(root),
+        )
+        val priorManifestBytes = Files.readAllBytes(root.resolve(".sdd/agent-integration.json"))
+        val priorManifest = AgentIntegrationJson.decodeManifest(priorManifestBytes)
+        assertEquals(sha256(priorContent), priorManifest.providers.single().files.single().sha256)
+        val files = WriteBeforeInstallFileAccess(
+            delegate = ContainedIntegrationFiles(),
+            targetPath = relativePath,
+            concurrentContent = concurrentContent,
+        )
+        val service = serviceWithProviders(listOf(currentProvider), setOf("fixture"), files)
+
+        val result = service.initialize(root)
+
+        val failure = assertIs<SddResult.Failure>(result)
+        assertEquals(FailureCode.INTEGRATION_CONFLICT, failure.failure.code)
+        assertContentEquals(concurrentContent, Files.readAllBytes(root.resolve(relativePath)))
+        assertContentEquals(priorManifestBytes, Files.readAllBytes(root.resolve(".sdd/agent-integration.json")))
+    }
+
+    @Test
     fun `force regenerates a structurally valid prior projection within recorded ownership`() {
         val root = Files.createTempDirectory("agent-force-regenerate-prior-")
         val oldProvider = versionedProvider("fixture", "fixture", "old projection\n")
@@ -511,6 +566,7 @@ class AgentIntegrationSafetyTest {
     private fun serviceWithProviders(
         providers: List<AgentProjectIntegrationProvider>,
         executableNames: Set<String>,
+        files: IntegrationFileAccess = ContainedIntegrationFiles(),
     ): AgentIntegrationService {
         val directory = Files.createTempDirectory("agent-safety-providers-")
         executableNames.forEach { name ->
@@ -520,8 +576,29 @@ class AgentIntegrationSafetyTest {
         return AgentIntegrationService(
             providers = providers,
             detector = AgentCliDetector(directory.toString(), SuccessfulProbe),
-            files = ContainedIntegrationFiles(),
+            files = files,
         )
+    }
+
+    private class WriteBeforeInstallFileAccess(
+        private val delegate: IntegrationFileAccess,
+        private val targetPath: Path,
+        private val concurrentContent: ByteArray,
+    ) : IntegrationFileAccess {
+        override fun readContained(root: Path, relativePath: Path): SddResult<ByteArray?> =
+            delegate.readContained(root, relativePath)
+
+        override fun install(
+            root: Path,
+            relativePath: Path,
+            content: ByteArray,
+            expectedExisting: ByteArray?,
+        ): SddResult<Unit> {
+            if (relativePath == targetPath) {
+                Files.write(root.resolve(relativePath), concurrentContent)
+            }
+            return delegate.install(root, relativePath, content, expectedExisting)
+        }
     }
 
     private fun versionedProvider(

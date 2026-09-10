@@ -51,20 +51,18 @@ public class AgentIntegrationService internal constructor(
             is SddResult.Failure -> return read
             is SddResult.Success -> read.value
         }
-        val replaceTargets = mutableSetOf<Path>()
         for (file in plan.files) {
             val prior = priorContents.getValue(file.relativePath) ?: continue
             if (prior.contentEquals(file.content)) continue
             val recordedHash = existing.verified?.recordedHashes?.get(file.relativePath)
             val ownedGenerated = recordedHash != null && sha256(prior) == recordedHash
             val isManifest = file.relativePath == MANIFEST_PATH && existing.verified != null
-            if (force && existing.verified != null && (recordedHash != null || isManifest)) {
-                replaceTargets.add(file.relativePath)
-            } else if (!force && (ownedGenerated || isManifest)) {
-                replaceTargets.add(file.relativePath)
-            } else if (force && existing.verified == null) {
-                replaceTargets.add(file.relativePath)
-            } else {
+            val authorized = when {
+                force && existing.verified != null -> recordedHash != null || isManifest
+                !force -> ownedGenerated || isManifest
+                else -> true
+            }
+            if (!authorized) {
                 return integrationConflict("integration target already differs: ${file.relativePath}")
             }
         }
@@ -73,7 +71,12 @@ public class AgentIntegrationService internal constructor(
             .filter { file -> priorContents.getValue(file.relativePath)?.contentEquals(file.content) != true }
             .map { it.relativePath }
         for (file in plan.files.filter { it.relativePath != MANIFEST_PATH }) {
-            when (val installed = files.install(root, file.relativePath, file.content, replace = file.relativePath in replaceTargets)) {
+            when (val installed = files.install(
+                root,
+                file.relativePath,
+                file.content,
+                priorContents.getValue(file.relativePath),
+            )) {
                 is SddResult.Failure -> return installed
                 is SddResult.Success -> Unit
             }
@@ -83,7 +86,7 @@ public class AgentIntegrationService internal constructor(
             root,
             manifest.relativePath,
             manifest.content,
-            replace = MANIFEST_PATH in replaceTargets,
+            priorContents.getValue(MANIFEST_PATH),
         )) {
             is SddResult.Failure -> return installed
             is SddResult.Success -> Unit
@@ -204,7 +207,7 @@ public class AgentIntegrationService internal constructor(
             return integrationDataFailure("could not decode integration manifest")
         }
         if (manifest.formatVersion != 1) {
-            return integrationDataFailure("unsupported integration formatVersion: ${manifest.formatVersion}")
+            return integrationDataFailure("integration manifest has an unsupported formatVersion")
         }
         if (manifest.generatorVersion != "1" || manifest.command != "sdd" || manifest.maxActionsPerInvocation != 10) {
             return integrationDataFailure("integration manifest has unsupported generator metadata")
@@ -276,9 +279,9 @@ public class AgentIntegrationService internal constructor(
             return integrationDataFailure("integration manifest path escapes the repository")
         }
         val normalized = path.normalize()
-        if (normalized.startsWith("..")) return integrationDataFailure("integration manifest path escapes the repository: $value")
+        if (normalized.startsWith("..")) return integrationDataFailure("integration manifest path escapes the repository")
         if (portablePath(normalized) != value) {
-            return integrationDataFailure("integration manifest path must be normalized: $value")
+            return integrationDataFailure("integration manifest path must be normalized")
         }
         return SddResult.Success(Unit)
     }

@@ -175,6 +175,35 @@ class JsonCliProtocolAcceptanceTest {
     }
 
     @Test
+    fun `JSON doctor redacts raw invalid manifest paths from data failures`() {
+        val marker = "credential-marker-should-not-escape"
+        listOf(
+            "./$marker/skill.md",
+            ".sdd/skills/../../$marker/skill.md",
+        ).forEach { rawPath ->
+            val fixture = CliTestFixture.create()
+            assertEquals(0, fixture.run("init").exitCode)
+            val manifest = fixture.root.resolve(".sdd/agent-integration.json")
+            Files.writeString(
+                manifest,
+                Files.readString(manifest).replaceFirst(".sdd/skills/sdd-feature.md", rawPath),
+            )
+            val beforeDoctor = snapshotRepository(fixture.root)
+
+            val response = fixture.run("--format", "json", "doctor").jsonResponse(expectedExitCode = 1)
+
+            val failure = response.getValue("failure") as JsonObject
+            assertEquals("\"INTEGRATION_DATA_INVALID\"", failure.getValue("code").toString())
+            assertFalse(response.toString().contains(rawPath), response.toString())
+            assertFalse(response.toString().contains(marker), response.toString())
+            assertFalse(response.toString().contains(fixture.root.toString()), response.toString())
+            assertFalse(response.toString().contains("Exception"), response.toString())
+            assertFalse(Regex("""\bat\s+\S+\(""").containsMatchIn(response.toString()), response.toString())
+            assertEquals(beforeDoctor, snapshotRepository(fixture.root))
+        }
+    }
+
+    @Test
     fun `JSON next serializes a missing OpenSpec change as a domain failure`() {
         val fixture = CliTestFixture.create()
         fixture.proposal.deleteExisting()
