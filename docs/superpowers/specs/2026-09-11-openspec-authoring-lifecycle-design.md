@@ -1,6 +1,6 @@
 # OpenSpec Authoring Lifecycle Design
 
-- Status: Approved in design conversation; pending repository review
+- Status: Approved
 - Date: 2026-09-11
 - Scope: second lifecycle increment, from durable feature intake to approved tasks
 
