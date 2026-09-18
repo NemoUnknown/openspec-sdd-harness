@@ -135,6 +135,71 @@ class AuthoringInvalidatorTest {
     }
 
     @Test
+    fun `requested artifact revision supersedes the answered round that resumed it`() {
+        val answeredRound = QuestionRound(
+            id = QuestionRoundId("round-2"),
+            roundHash = ArtifactHash("2".repeat(64)),
+            boundInputs = listOf(ContentBinding("proposal.md", ArtifactHash("a".repeat(64)))),
+            questions = listOf(
+                AuthoringQuestion(
+                    id = "api-style",
+                    text = "Choose the API style",
+                    rationale = "The answer changes requirements",
+                    options = listOf("REST", "GraphQL"),
+                    allowsFreeForm = false,
+                ),
+            ),
+            answers = listOf(AuthoringAnswer("api-style", "REST")),
+            resumeArtifacts = listOf(artifactId("specs")),
+            requestedRevision = 2,
+        )
+        val waiting = invalidator.replaceQuestionRound(plan(), completeState(), answeredRound)
+
+        val updated = invalidator.revise(
+            plan(),
+            waiting,
+            revision("specs", 2, "specs/feature.md", 'f'),
+        )
+
+        assertTrue(updated.questionRounds.all { it.disposition == RecordDisposition.SUPERSEDED })
+        assertCurrentRevisions(updated, "proposal" to 1, "specs" to 2)
+    }
+
+    @Test
+    fun `requested artifact revision does not consume an unanswered round`() {
+        val unansweredRound = QuestionRound(
+            id = QuestionRoundId("round-2"),
+            roundHash = ArtifactHash("2".repeat(64)),
+            boundInputs = listOf(ContentBinding("proposal.md", ArtifactHash("a".repeat(64)))),
+            questions = listOf(
+                AuthoringQuestion(
+                    id = "api-style",
+                    text = "Choose the API style",
+                    rationale = "The answer changes requirements",
+                    options = listOf("REST", "GraphQL"),
+                    allowsFreeForm = false,
+                ),
+            ),
+            answers = emptyList(),
+            resumeArtifacts = listOf(artifactId("specs")),
+            requestedRevision = 2,
+        )
+        val waiting = invalidator.replaceQuestionRound(plan(), completeState(), unansweredRound)
+
+        val updated = invalidator.revise(
+            plan(),
+            waiting,
+            revision("specs", 2, "specs/feature.md", 'f'),
+        )
+
+        assertEquals(RecordDisposition.CURRENT, updated.questionRounds.last().disposition)
+        assertEquals(
+            AuthoringNext.NeedsUserInput(QuestionRoundId("round-2")),
+            AuthoringDecider().decide(plan(), updated, projectContextSatisfied = true),
+        )
+    }
+
+    @Test
     fun `planning rejection appends decision preserves planning inputs and supersedes only tasks`() {
         val original = completeState()
         val planningSubject = currentPlanningSubject(original)

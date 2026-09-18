@@ -468,3 +468,15 @@ This log records the focused command and intended failure observed before each p
 - Fix: checkpoint-subject construction is lazy per selected checkpoint. Proposal rejection requires only the current proposal, planning rejection requires its planning bundle, and tasks rejection requires the approved planning bundle plus current tasks.
 - GREEN (focused): the focused Task 2 command exited `0` with `BUILD SUCCESSFUL in 31s`; all 4 actionable tasks executed and all 8 invalidation/rejection scenarios passed.
 - GREEN (complete core): controller-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-core:test` exited `0` with `BUILD SUCCESSFUL in 13s`; 4 actionable tasks (1 executed, 3 up-to-date).
+
+### Fix round 1: complete a requested answer-round revision
+
+- Production break named before the regression: a successful revision of the artifact and revision number requested by the current answered round leaves that round current, so the next decision repeats `ResumeAfterQuestions` instead of consuming the completed resume request.
+- RED (focused, preserved on branch `codex/openspec-authoring`): the single regression compiled and ran, then failed because the requested answer round remained `CURRENT` rather than becoming `SUPERSEDED`.
+- Fix: non-proposal revisions supersede a current question round only when the submitted artifact ID is in that round's `resumeArtifacts` and the submitted revision exactly equals `requestedRevision`.
+
+### Fix round 2: preserve unanswered resume rounds
+
+- Production break named before the regression: an artifact revision matching an unanswered current round's resume request consumes that round and prevents `AuthoringDecider` from returning `NeedsUserInput`.
+- RED (focused, preserved on branch `codex/openspec-authoring`): the regression failed because the unanswered round became `SUPERSEDED` rather than remaining `CURRENT`.
+- Fix: requested revisions consume only resolved current rounds; an empty question list is resolved, while a non-empty list requires exactly one answer for every question ID.

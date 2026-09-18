@@ -22,7 +22,7 @@ public class AuthoringInvalidator {
             questionRounds = if (revision.artifactId == plan.mapping.proposal) {
                 supersedeCurrentRounds(state.questionRounds)
             } else {
-                state.questionRounds
+                state.questionRounds.supersedeRequestedBy(revision)
             },
         )
         return revisedState
@@ -178,6 +178,27 @@ public class AuthoringInvalidator {
                 round
             }
         }
+
+    private fun List<QuestionRound>.supersedeRequestedBy(
+        revision: ArtifactRevision,
+    ): List<QuestionRound> = map { round ->
+        if (
+            round.disposition == RecordDisposition.CURRENT &&
+            round.isResolved() &&
+            revision.artifactId in round.resumeArtifacts &&
+            revision.revision == round.requestedRevision
+        ) {
+            round.copy(disposition = RecordDisposition.SUPERSEDED)
+        } else {
+            round
+        }
+    }
+
+    private fun QuestionRound.isResolved(): Boolean {
+        if (questions.isEmpty()) return true
+        val answerCounts = answers.groupingBy { it.questionId }.eachCount()
+        return questions.all { answerCounts[it.id] == 1 }
+    }
 
     private fun List<ContentBinding>.sortedBindings(): List<ContentBinding> =
         sortedWith(compareBy(ContentBinding::path, { it.hash.value }))
