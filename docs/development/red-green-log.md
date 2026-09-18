@@ -480,3 +480,12 @@ This log records the focused command and intended failure observed before each p
 - Production break named before the regression: an artifact revision matching an unanswered current round's resume request consumes that round and prevents `AuthoringDecider` from returning `NeedsUserInput`.
 - RED (focused, preserved on branch `codex/openspec-authoring`): the regression failed because the unanswered round became `SUPERSEDED` rather than remaining `CURRENT`.
 - Fix: requested revisions consume only resolved current rounds; an empty question list is resolved, while a non-empty list requires exactly one answer for every question ID.
+
+### Task 3: bounded OpenSpec JSON CLI adapter
+
+- RED (focused contract): controller-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-openspec:test --tests '*ProcessOpenSpecCliTest*'` exited `1` with `BUILD FAILED in 25s`. Production compiled, then `:sdd-openspec:compileTestKotlin` failed on the intentionally absent adapter DTOs, `ProcessOpenSpecCli`, bounded runner, process output, and OpenSpec failure codes.
+- Test-fixture correction: the first copied contract draft contained one extra closing parenthesis in the schema-mismatch assertion. It was corrected before accepting RED; the accepted failure contained only missing production-contract diagnostics.
+- Initial GREEN attempt: all production and tests compiled and 22 scenarios ran; exactly one failed because `JsonPrimitive.booleanOrNull` also accepts a quoted `"true"`. The required boolean decoder was tightened to reject string primitives before reading their boolean value.
+- GREEN (focused regression): the strict validation regression exited `0` with `BUILD SUCCESSFUL in 36s`.
+- GREEN (focused adapter): the complete `ProcessOpenSpecCliTest` command exited `0` with `BUILD SUCCESSFUL in 34s`; all 22 adapter, JSON, UTF-8, process-limit, timeout, descendant-cleanup, and redaction scenarios passed.
+- GREEN (affected suites): controller-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-core:test :sdd-openspec:test` exited `0` with `BUILD SUCCESSFUL in 41s`; the OpenSpec module reported 27 passing tests (22 process adapter and 5 file source), and 10 actionable tasks (3 executed, 7 up-to-date).

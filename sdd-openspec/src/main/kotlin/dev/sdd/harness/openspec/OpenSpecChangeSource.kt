@@ -46,7 +46,8 @@ public class FileOpenSpecChangeSource : ChangeSource {
                 .filter { Files.isRegularFile(it) }
                 .filter { file ->
                     val relative = changeDirectory.relativize(file)
-                    relative.none { segment -> segment.toString().startsWith(".") }
+                    relative == Path.of(".openspec.yaml") ||
+                        relative.none { segment -> segment.toString().startsWith(".") }
                 }
                 .map { file ->
                     val relative = changeDirectory.relativize(file)

@@ -15,6 +15,27 @@ import java.nio.file.Files
 
 class FileOpenSpecChangeSourceTest {
     @Test
+    fun `only exact root openspec metadata participates in sorted fingerprints`() {
+        val root = createTempDirectory("sdd-openspec-metadata")
+        val change = root.resolve("openspec/changes/add-cache").createDirectories()
+        change.resolve("proposal.md").writeText("proposal")
+        change.resolve(".openspec.yaml").writeText("schema: spec-driven\n")
+        change.resolve(".other").writeText("hidden")
+        change.resolve("nested").createDirectories().resolve(".openspec.yaml").writeText("hidden")
+        change.resolve(".hidden").createDirectories().resolve("visible.md").writeText("hidden")
+        change.resolve(".sdd/runtime").createDirectories().resolve("visible.md").writeText("runtime")
+        val source = FileOpenSpecChangeSource()
+
+        val before = (source.load(root, ChangeId("add-cache")) as SddResult.Success).value.artifacts
+
+        assertEquals(listOf(Path.of(".openspec.yaml"), Path.of("proposal.md")), before.map { it.path })
+        change.resolve(".openspec.yaml").writeText("schema: custom\n")
+        val after = (source.load(root, ChangeId("add-cache")) as SddResult.Success).value.artifacts
+        kotlin.test.assertNotEquals(before[0].hash, after[0].hash)
+        assertEquals(before[1], after[1])
+    }
+
+    @Test
     fun `missing OpenSpec change returns a typed failure`() {
         val root = createTempDirectory("sdd-openspec-missing")
 
