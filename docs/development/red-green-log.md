@@ -489,3 +489,11 @@ This log records the focused command and intended failure observed before each p
 - GREEN (focused regression): the strict validation regression exited `0` with `BUILD SUCCESSFUL in 36s`.
 - GREEN (focused adapter): the complete `ProcessOpenSpecCliTest` command exited `0` with `BUILD SUCCESSFUL in 34s`; all 22 adapter, JSON, UTF-8, process-limit, timeout, descendant-cleanup, and redaction scenarios passed.
 - GREEN (affected suites): controller-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-core:test :sdd-openspec:test` exited `0` with `BUILD SUCCESSFUL in 41s`; the OpenSpec module reported 27 passing tests (22 process adapter and 5 file source), and 10 actionable tasks (3 executed, 7 up-to-date).
+
+### Task 4: standard and custom authoring plan resolution
+
+- RED (focused contract): controller-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-cli:test --tests '*AuthoringPlanResolverTest*'` exited `1` with `BUILD FAILED in 59s`. Main production compiled, then `:sdd-cli:compileTestKotlin` failed on the intentionally absent `AuthoringPlanResolver` and deterministic mapping-hash extension; remaining diagnostics cascaded from those missing contracts.
+- Initial GREEN attempt: production and all 15 resolver scenarios compiled; exactly one test failed because its proposal-dependency fixture accidentally created a dependency cycle before reaching the intended invariant.
+- Test-fixture correction: the proposal now depends on a separate unmapped `prelude` node, preserving an acyclic graph and isolating the intended rule. Production code was unchanged.
+- GREEN (focused): the complete resolver test command exited `0` with `BUILD SUCCESSFUL in 29s`; all 15 standard/custom mapping, graph, skipped-artifact, target-containment, duplicate-target, config-version, and stable-hash scenarios passed.
+- GREEN (complete CLI): controller-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-cli:test` exited `0` with `BUILD SUCCESSFUL in 42s`; all 104 CLI tests passed and 22 actionable tasks were reported (1 executed, 21 up-to-date).
