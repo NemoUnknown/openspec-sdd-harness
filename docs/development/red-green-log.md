@@ -459,3 +459,12 @@ This log records the focused command and intended failure observed before each p
 - GREEN (focused): the focused Task 1 command exited `0` with `BUILD SUCCESSFUL in 27s`; 4 actionable tasks (2 executed, 2 up-to-date), and all 14 authoring-decider scenarios passed.
 - GREEN (complete core): controller-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-core:test` exited `0` with `BUILD SUCCESSFUL in 19s`; 4 actionable tasks (1 executed, 3 up-to-date).
 - Execution note: the first sandboxed RED attempt could not start Gradle because local file-lock socket creation was denied; the recorded RED/GREEN runs used the approved parent route.
+
+### Task 2: dependency-based authoring invalidation
+
+- RED (focused contract): controller-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-core:test --tests '*AuthoringInvalidatorTest*'` exited `1` with `BUILD FAILED in 29s`; 3 actionable tasks (1 executed, 2 up-to-date). Production compiled, then test compilation failed on the intentionally absent `AuthoringInvalidator`; remaining diagnostics cascaded from that missing type.
+- Test-fixture correction: the first implementation attempt exposed four Kotlin callable-reference compilation errors in test-only `historicalIdentity` usage. Replacing those references with explicit lambdas made the intended behavioral scenarios executable; this invalid compiler failure is not treated as RED evidence.
+- RED (proposal rejection boundary): after production and all 8 focused tests compiled, the focused command exited `1` with `BUILD FAILED in 28s`; exactly 1 test failed. Proposal rejection before any planning artifact existed threw because checkpoint validation eagerly constructed the unrelated planning subject.
+- Fix: checkpoint-subject construction is lazy per selected checkpoint. Proposal rejection requires only the current proposal, planning rejection requires its planning bundle, and tasks rejection requires the approved planning bundle plus current tasks.
+- GREEN (focused): the focused Task 2 command exited `0` with `BUILD SUCCESSFUL in 31s`; all 4 actionable tasks executed and all 8 invalidation/rejection scenarios passed.
+- GREEN (complete core): controller-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-core:test` exited `0` with `BUILD SUCCESSFUL in 13s`; 4 actionable tasks (1 executed, 3 up-to-date).
