@@ -14,6 +14,8 @@ package dev.sdd.harness.core.id
 @JvmInline public value class ApprovalId(public val value: String) { init { require(value.isNotBlank()) } }
 @JvmInline public value class AgentId(public val value: String) { init { require(value.isNotBlank()) } }
 @JvmInline public value class ContextPolicyId(public val value: String) { init { require(value.isNotBlank()) } }
+@JvmInline public value class AuthoringArtifactId(public val value: String) { init { require(value.isNotBlank()) } }
+@JvmInline public value class QuestionRoundId(public val value: String) { init { require(value.isNotBlank()) } }
 
 public object RuntimeIdentifierPolicy {
     private val grammar: Regex = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")

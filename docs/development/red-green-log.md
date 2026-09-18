@@ -449,3 +449,13 @@ This log records the focused command and intended failure observed before each p
 - GREEN (affected suite): controller-performed the affected-module suite with `BUILD SUCCESSFUL in 58s`; 32 actionable tasks were reported (4 executed, 28 up-to-date).
 - GREEN (clean repository check): controller-performed `clean check` with `BUILD SUCCESSFUL in 43s`; 44 actionable tasks were reported (22 executed, 22 from cache).
 - Scope note: the fix closes the manifest verification-to-preflight snapshot gap and composes with the existing install snapshot check. It does not claim a portable compare-and-swap for the final check-to-rename interval.
+
+## OpenSpec authoring lifecycle
+
+### Task 1: neutral authoring contracts and deterministic decisions
+
+- RED (focused contract): controller-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-core:test --tests '*AuthoringDeciderTest*'` exited `1` with `BUILD FAILED in 31s`; 3 actionable tasks (1 executed, 2 up-to-date). Production compiled first, then `:sdd-core:compileTestKotlin` failed on the intentionally absent `AuthoringArtifactId`, `QuestionRoundId`, authoring DTOs, checkpoint constants, outcome types, and `AuthoringDecider`.
+- Initial GREEN attempt: production and tests compiled, then 14 focused scenarios ran with exactly 2 failures. Both expected semantic ordering (`specs`, `design`) while the approved contract requires artifact IDs to be sorted lexicographically (`design`, `specs`). Only those two test expectations were corrected; production code was unchanged.
+- GREEN (focused): the focused Task 1 command exited `0` with `BUILD SUCCESSFUL in 27s`; 4 actionable tasks (2 executed, 2 up-to-date), and all 14 authoring-decider scenarios passed.
+- GREEN (complete core): controller-performed `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --offline --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false :sdd-core:test` exited `0` with `BUILD SUCCESSFUL in 19s`; 4 actionable tasks (1 executed, 3 up-to-date).
+- Execution note: the first sandboxed RED attempt could not start Gradle because local file-lock socket creation was denied; the recorded RED/GREEN runs used the approved parent route.
