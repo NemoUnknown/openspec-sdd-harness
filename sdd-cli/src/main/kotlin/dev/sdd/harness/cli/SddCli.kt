@@ -1,6 +1,7 @@
 package dev.sdd.harness.cli
 
 import java.io.PrintStream
+import java.io.InputStream
 import java.nio.file.Path
 
 public class SddCli(
@@ -9,25 +10,28 @@ public class SddCli(
     private val statusCommand: StatusCommand,
     private val initCommand: InitCommand,
     private val doctorCommand: DoctorCommand,
+    private val startCommand: StartCommand,
 ) {
-    public fun run(arguments: List<String>, workingDirectory: Path, out: PrintStream, err: PrintStream): Int {
+    public fun run(arguments: List<String>, workingDirectory: Path, out: PrintStream, err: PrintStream, stdin: InputStream = System.`in`): Int {
         val (format, commandArguments) = if (arguments.take(2) == listOf("--format", "json")) {
             CliOutputFormat.JSON to arguments.drop(2)
         } else {
             CliOutputFormat.HUMAN to arguments
         }
 
-        return route(commandArguments, format, workingDirectory, out, err)
+        return route(commandArguments, format, workingDirectory, stdin, out, err)
     }
 
     private fun route(
         arguments: List<String>,
         format: CliOutputFormat,
         workingDirectory: Path,
+        stdin: InputStream,
         out: PrintStream,
         err: PrintStream,
     ): Int =
         when {
+            arguments.firstOrNull() == "start" -> startCommand.run(workingDirectory, arguments, format, stdin, out, err)
             format == CliOutputFormat.JSON && arguments.firstOrNull() == "init" -> {
                 usage(format, "init", "Usage: sdd init is not available with --format json", out, err)
             }

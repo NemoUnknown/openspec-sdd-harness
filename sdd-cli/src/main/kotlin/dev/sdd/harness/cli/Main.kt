@@ -7,11 +7,16 @@ import dev.sdd.harness.agent.generic.GenericSubmissionService
 import dev.sdd.harness.agent.local.AgentIntegrationService
 import dev.sdd.harness.cli.application.NextWorkflow
 import dev.sdd.harness.cli.application.StatusQuery
+import dev.sdd.harness.cli.application.AuthoringPlanResolver
+import dev.sdd.harness.cli.application.StartWorkflow
 import dev.sdd.harness.cli.application.SubmissionWorkflow
 import dev.sdd.harness.cli.runtime.ChangeLock
 import dev.sdd.harness.cli.runtime.FileRuntimeStore
+import dev.sdd.harness.cli.runtime.FileAuthoringStore
+import dev.sdd.harness.cli.runtime.StartReceiptStore
 import dev.sdd.harness.core.id.ExecutionId
 import dev.sdd.harness.openspec.FileOpenSpecChangeSource
+import dev.sdd.harness.openspec.ProcessOpenSpecCli
 import dev.sdd.harness.vcs.ProcessGitRevisionSource
 import java.nio.file.Path
 import java.time.Clock
@@ -50,6 +55,7 @@ public fun main(arguments: Array<String>) {
         StatusCommand(StatusQuery(changeSource, store)),
         InitCommand(integration),
         DoctorCommand(integration),
+        StartCommand(StartWorkflow(ProcessOpenSpecCli(), AuthoringPlanResolver(), FileAuthoringStore(), StartReceiptStore(), changeLock)),
     )
     kotlin.system.exitProcess(cli.run(arguments.toList(), Path.of(".").toAbsolutePath().normalize(), System.out, System.err))
 }

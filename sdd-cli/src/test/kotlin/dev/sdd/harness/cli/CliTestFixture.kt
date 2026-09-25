@@ -9,8 +9,12 @@ import dev.sdd.harness.agent.local.BuiltInAgentProviders
 import dev.sdd.harness.cli.application.NextWorkflow
 import dev.sdd.harness.cli.application.StatusQuery
 import dev.sdd.harness.cli.application.SubmissionWorkflow
+import dev.sdd.harness.cli.application.AuthoringPlanResolver
+import dev.sdd.harness.cli.application.StartWorkflow
 import dev.sdd.harness.cli.runtime.ChangeLock
 import dev.sdd.harness.cli.runtime.FileRuntimeStore
+import dev.sdd.harness.cli.runtime.FileAuthoringStore
+import dev.sdd.harness.cli.runtime.StartReceiptStore
 import dev.sdd.harness.core.error.SddResult
 import dev.sdd.harness.core.id.ChangeId
 import dev.sdd.harness.core.id.ExecutionId
@@ -19,6 +23,7 @@ import dev.sdd.harness.openspec.FileOpenSpecChangeSource
 import dev.sdd.harness.testkit.FixtureProject
 import dev.sdd.harness.vcs.ProcessGitRevisionSource
 import java.io.ByteArrayOutputStream
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.PrintStream
 import java.lang.reflect.Proxy
@@ -41,6 +46,8 @@ internal class CliTestFixture private constructor(
     val project: FixtureProject,
     private val injectedExecutionId: ExecutionId?,
     detectedAgentVersionOutput: String,
+    private val openSpec: FakeOpenSpecCli = FakeOpenSpecCli(),
+    private val withExistingChange: Boolean = true,
 ) {
     val root = project.root
     val changeId = ChangeId("sample-change")
@@ -82,17 +89,22 @@ internal class CliTestFixture private constructor(
         StatusCommand(StatusQuery(changeSource, store)),
         InitCommand(agentIntegrationOperations(detectedAgentVersionOutput)),
         DoctorCommand(agentIntegrationOperations(detectedAgentVersionOutput)),
+        StartCommand(StartWorkflow(openSpec, AuthoringPlanResolver(), FileAuthoringStore(), StartReceiptStore(), changeLock)),
     )
 
     init {
-        proposal.parent.createDirectories()
-        proposal.writeText("# Proposal\n\nExplore the project.\n")
+        if (withExistingChange) {
+            proposal.parent.createDirectories()
+            proposal.writeText("# Proposal\n\nExplore the project.\n")
+        }
     }
 
-    fun run(vararg arguments: String): CliRun {
+    fun run(vararg arguments: String): CliRun = runWithInput("", *arguments)
+
+    fun runWithInput(input: String, vararg arguments: String): CliRun {
         val out = ByteArrayOutputStream()
         val err = ByteArrayOutputStream()
-        val exit = cli.run(arguments.toList(), root, PrintStream(out), PrintStream(err))
+        val exit = cli.run(arguments.toList(), root, PrintStream(out), PrintStream(err), ByteArrayInputStream(input.encodeToByteArray()))
         return CliRun(exit, out.toString(), err.toString())
     }
 
@@ -105,7 +117,11 @@ internal class CliTestFixture private constructor(
         fun create(
             executionId: ExecutionId? = null,
             detectedAgentVersionOutput: String = "fixture 1.2.3\n",
-        ): CliTestFixture = CliTestFixture(FixtureProject.gitRepository(), executionId, detectedAgentVersionOutput)
+            withExistingChange: Boolean = true,
+        ): CliTestFixture = CliTestFixture(FixtureProject.gitRepository(), executionId, detectedAgentVersionOutput, withExistingChange = withExistingChange)
+
+        fun createForStart(project: FixtureProject, openSpec: FakeOpenSpecCli): CliTestFixture =
+            CliTestFixture(project, null, "fixture 1.2.3\n", openSpec, withExistingChange = false)
     }
 }
 
