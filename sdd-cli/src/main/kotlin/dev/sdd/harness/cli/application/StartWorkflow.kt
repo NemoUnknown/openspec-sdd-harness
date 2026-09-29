@@ -206,7 +206,8 @@ internal class StartWorkflow(
     private fun validateCreated(root: Path, request: StartRequest, returned: Path): SddResult<Unit> {
         val expected = changeRoot(root, request.changeId)
         safeChangePath(root, request.changeId).let { if (it is SddResult.Failure) return it }
-        if (returned.toAbsolutePath().normalize() != expected ||
+        val resolved = if (returned.isAbsolute) returned.normalize() else root.resolve(returned).normalize()
+        if (returned.any { it.toString() == ".." } || resolved != expected ||
             !Files.isDirectory(expected, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(expected)
         ) return failure(FailureCode.OPENSPEC_OUTPUT_INVALID, "OpenSpec returned an unsafe change root")
         return SddResult.Success(Unit)

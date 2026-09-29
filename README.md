@@ -20,6 +20,7 @@ For a fresh-machine installation, safe synchronization, supported Claude Code/Qw
 
 ## Project memory
 
+- [Roadmap развития (контракт 1.13.2 проверен, дальнейшие этапы — проект)](docs/roadmap.md)
 - [Architecture](docs/superpowers/specs/2026-08-28-agent-agnostic-openspec-sdd-harness-design.md)
 - [ADR](docs/architecture/adr/0001-hybrid-agent-agnostic-harness.md)
 - [Artifact/evidence/gate state design](docs/superpowers/specs/2026-08-28-artifact-evidence-gate-state-design.md)

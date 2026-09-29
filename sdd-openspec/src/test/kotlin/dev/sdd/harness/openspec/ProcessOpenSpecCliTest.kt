@@ -132,6 +132,17 @@ class ProcessOpenSpecCliTest {
         )
     }
 
+    // Break: normalizing an untrusted change root with `..` before checking containment.
+    @Test fun `returned change roots reject lexical traversal even when it resolves to the expected path`() {
+        val traversing = "openspec/changes/add-cache/../add-cache"
+        val created = """{"changeName":"add-cache","schemaName":"spec-driven","changeDir":"$traversing"}"""
+        assertCode(FailureCode.OPENSPEC_OUTPUT_INVALID,
+            ProcessOpenSpecCli(RecordingRunner.completed(0, created)).createChange(root, change, "spec-driven"))
+        val instructions = instructionsJson.replace("openspec/changes/add-cache", traversing)
+        assertCode(FailureCode.OPENSPEC_OUTPUT_INVALID,
+            ProcessOpenSpecCli(RecordingRunner.completed(0, instructions)).instructions(root, change, proposal))
+    }
+
     // Break: accepting traversal, alternate roots, hidden runtime or symlink targets.
     @Test fun `instructions rejects escaping generated and dependency paths`() {
         for (path in listOf("../outside.md", "/tmp/outside.md", "specs/../../outside.md", "C:/outside.md", "specs\\\\outside.md", ".sdd/runtime/x", "specs/.hidden/x")) {

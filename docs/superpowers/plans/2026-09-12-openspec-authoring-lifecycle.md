@@ -1405,6 +1405,8 @@ git commit -m "feat(cli): expose authoring protocol to local agents"
 
 ### Task 15: Verify Real OpenSpec Compatibility and Publish Documentation
 
+> Update 2026-09-28: the real-CLI adapter and `sdd start` contract checks were moved before Task 7 and run against OpenSpec 1.13.2 under the [separate compatibility plan](2026-09-28-openspec-1-13-2-real-cli-contract.md). See [recorded evidence](../../development/openspec-1.13.2-compatibility.md). The remaining bilingual guides, final lifecycle verification, and continuation updates still belong to Task 15; the historical 1.13.0 instructions below are retained as the original plan, not as current compatibility evidence.
+
 **Files:**
 - Create: `sdd-openspec/src/test/kotlin/dev/sdd/harness/openspec/OpenSpecCliCompatibilityTest.kt`
 - Modify: `sdd-openspec/build.gradle.kts`

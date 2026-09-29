@@ -105,11 +105,23 @@ public class ProcessOpenSpecCli internal constructor(
 
     override fun validate(root: Path, changeId: ChangeId): SddResult<OpenSpecValidation> {
         invalidIdentifier(changeId.value)?.let { return it }
-        return withDocument(
-            root,
+        val output = when (val result = executeOutput(
+            root.toAbsolutePath().normalize(),
             listOf("validate", changeId.value, "--type", "change", "--strict", "--json"),
-            OpenSpecCliJson::validation,
-        )
+            System.nanoTime() + COMMAND_TIMEOUT_NANOS,
+        )) {
+            is SddResult.Failure -> return result
+            is SddResult.Success -> result.value
+        }
+        if (output.first !in 0..1) return failure(FailureCode.OPENSPEC_COMMAND_FAILED, "OpenSpec command failed")
+        val validation = when (val result = decode { OpenSpecCliJson.validation(output.second, changeId) }) {
+            is SddResult.Failure -> return if (output.first == 1) {
+                failure(FailureCode.OPENSPEC_COMMAND_FAILED, "OpenSpec command failed")
+            } else result
+            is SddResult.Success -> result.value
+        }
+        if (output.first == 1 && validation.valid) return outputInvalid()
+        return SddResult.Success(validation)
     }
 
     private fun <T> withDocument(
@@ -134,16 +146,27 @@ public class ProcessOpenSpecCli internal constructor(
         root: Path,
         arguments: List<String>,
         deadlineNanos: Long,
-    ): SddResult<String> = when (val result = runner.run(root, arguments, deadlineNanos)) {
+    ): SddResult<String> = when (val result = executeOutput(root, arguments, deadlineNanos)) {
+        is SddResult.Failure -> result
+        is SddResult.Success -> {
+            if (result.value.first != 0) {
+                failure(FailureCode.OPENSPEC_COMMAND_FAILED, "OpenSpec command failed")
+            } else {
+                SddResult.Success(result.value.second)
+            }
+        }
+    }
+
+    private fun executeOutput(
+        root: Path,
+        arguments: List<String>,
+        deadlineNanos: Long,
+    ): SddResult<Pair<Int, String>> = when (val result = runner.run(root, arguments, deadlineNanos)) {
         is SddResult.Failure -> result
         is SddResult.Success -> {
             val stdout = decodeUtf8(result.value.stdout) ?: return outputInvalid()
             if (decodeUtf8(result.value.stderr) == null) return outputInvalid()
-            if (result.value.exitCode != 0) {
-                failure(FailureCode.OPENSPEC_COMMAND_FAILED, "OpenSpec command failed")
-            } else {
-                SddResult.Success(stdout)
-            }
+            SddResult.Success(result.value.exitCode to stdout)
         }
     }
 

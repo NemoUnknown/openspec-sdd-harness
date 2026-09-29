@@ -5,6 +5,7 @@ import dev.sdd.harness.core.error.FailureCode
 import dev.sdd.harness.core.error.SddResult
 import dev.sdd.harness.core.id.ChangeId
 import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
@@ -16,6 +17,29 @@ import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 
 class StartCommandAcceptanceTest {
+    @Test
+    fun `start resolves a relative OpenSpec change root within the repository`() {
+        val fixture = startFixture()
+        fixture.openSpec.returnedRoot = { _, id -> Path.of("openspec/changes/${id.value}") }
+
+        val result = fixture.runWithInput("A goal", "start", "add-cache", "--goal-stdin")
+
+        assertEquals(0, result.exitCode, result.error)
+        assertTrue(fixture.root.resolve("openspec/changes/add-cache/.openspec.yaml").exists())
+    }
+
+    @Test
+    fun `start rejects an escaping OpenSpec change root`() {
+        val fixture = startFixture()
+        fixture.openSpec.returnedRoot = { _, _ -> Path.of("../other-change") }
+
+        val result = fixture.runWithInput("A goal", "start", "add-cache", "--goal-stdin")
+
+        assertEquals(1, result.exitCode)
+        assertTrue(result.error.contains(FailureCode.OPENSPEC_OUTPUT_INVALID.name))
+        assertFalse(fixture.root.resolve("openspec/changes/add-cache").exists())
+    }
+
     @Test
     fun `start creates OpenSpec metadata durable intake and initial authoring state`() {
         val fixture = startFixture()

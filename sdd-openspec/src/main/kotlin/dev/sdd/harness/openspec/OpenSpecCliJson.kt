@@ -40,14 +40,24 @@ internal object OpenSpecCliJson {
         expectedSchema: String,
     ): CreatedOpenSpecChange {
         val record = parse(document).obj()
-        requireValid(record.requiredString("changeName") == expectedChange.value)
-        requireValid(record.requiredString("schemaName") == expectedSchema)
+        val change = (record["change"] as? JsonObject) ?: record
+        val name = if (change === record) change.requiredString("changeName") else change.requiredString("id")
+        val schema = if (change === record) change.requiredString("schemaName") else change.requiredString("schema")
+        requireValid(name == expectedChange.value)
+        requireValid(schema == expectedSchema)
         requireValid(RuntimeIdentifierPolicy.isValid(expectedSchema))
         val expectedRelative = Path.of("openspec", "changes", expectedChange.value)
-        val returned = path(record.requiredString("changeDir"))
-        val normalizedRoot = root.toAbsolutePath().normalize()
-        val returnedAbsolute = if (returned.isAbsolute) returned.normalize() else normalizedRoot.resolve(returned).normalize()
-        requireValid(returnedAbsolute == normalizedRoot.resolve(expectedRelative).normalize())
+        val returned = path(if (change === record) change.requiredString("changeDir") else change.requiredString("path"))
+        requireValid(returned.none { it.toString() == "." || it.toString() == ".." })
+        val lexicalRoot = root.toAbsolutePath().normalize()
+        val physicalRoot = root.toRealPath()
+        val returnedAbsolute = if (returned.isAbsolute) returned.normalize() else lexicalRoot.resolve(returned).normalize()
+        requireValid(returnedAbsolute == lexicalRoot.resolve(expectedRelative) ||
+            returnedAbsolute == physicalRoot.resolve(expectedRelative))
+        if (change !== record) {
+            requireValid(path(change.requiredString("metadataPath")) == returnedAbsolute.resolve(".openspec.yaml"))
+            requireValid(path(record.requiredObject("root").requiredString("path")) in setOf(lexicalRoot, physicalRoot))
+        }
         return CreatedOpenSpecChange(expectedChange, expectedSchema, expectedRelative)
     }
 
@@ -89,8 +99,9 @@ internal object OpenSpecCliJson {
         requireValid(record.requiredString("artifactId") == expectedArtifact.value)
         val expectedChangePath = Path.of("openspec", "changes", expectedChange.value)
         val changeDir = path(record.requiredString("changeDir"))
-        requireValid(!changeDir.isAbsolute && changeDir.normalize() == expectedChangePath)
-        val changeRoot = root.toAbsolutePath().normalize().resolve(expectedChangePath).normalize()
+        requireValid(changeDir.none { it.toString() == "." || it.toString() == ".." })
+        val changeRoot = root.toRealPath().resolve(expectedChangePath).normalize()
+        requireValid(changeDir.normalize() == expectedChangePath || changeDir.normalize() == changeRoot)
         val target = safeChangePath(
             changeRoot,
             record.requiredString("outputPath"),
@@ -100,7 +111,7 @@ internal object OpenSpecCliJson {
             val dependency = dependencyElement.obj()
             dependency.requiredIdentifier("id")
             dependency.requiredBoolean("done")
-            safeChangePath(changeRoot, dependency.requiredString("path"), allowGlob = false)
+            safeChangePath(changeRoot, dependency.requiredString("path"), allowGlob = true)
         }
         requireValid(dependencies.distinct().size == dependencies.size)
         val targetText = target.joinToString("/")
@@ -113,12 +124,20 @@ internal object OpenSpecCliJson {
         )
     }
 
-    fun validation(document: String): OpenSpecValidation {
+    fun validation(document: String, expectedChange: ChangeId? = null): OpenSpecValidation {
         val record = parse(document).obj()
-        val valid = record.requiredBoolean("valid")
-        val issues = record.requiredArray("issues").map { issueElement ->
+        val item = if (record.containsKey("items")) {
+            val items = record.requiredArray("items")
+            requireValid(items.size == 1 && expectedChange != null)
+            items.single().obj().also {
+                requireValid(it.requiredString("id") == expectedChange?.value)
+                requireValid(it.requiredString("type") == "change")
+            }
+        } else record
+        val valid = item.requiredBoolean("valid")
+        val issues = item.requiredArray("issues").map { issueElement ->
             val issue = issueElement.obj()
-            val severity = issue.requiredString("severity")
+            val severity = issue.requiredString(if (item === record) "severity" else "level")
             requireValid(severity in setOf("ERROR", "WARNING", "INFO"))
             val issuePath = issue.optionalString("path")?.let { safeRelativePath(it, allowGlob = false) }
             OpenSpecIssue(severity, issuePath?.joinToString("/"), issue.requiredString("message"))
@@ -197,6 +216,7 @@ internal object OpenSpecCliJson {
         get(name)?.identifier() ?: invalid()
 
     private fun JsonObject.requiredArray(name: String): JsonArray = get(name)?.array() ?: invalid()
+    private fun JsonObject.requiredObject(name: String): JsonObject = get(name)?.obj() ?: invalid()
     private fun JsonObject.requiredBoolean(name: String): Boolean {
         val primitive = (this[name] as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString) ?: invalid()
         return primitive.booleanOrNull ?: invalid()

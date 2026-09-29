@@ -17,6 +17,7 @@ internal class FakeOpenSpecCli : OpenSpecCli {
     var createCalls = 0
     var interruptAfterCanonicalCreate = false
     var driftOnCanonicalCreate = false
+    var returnedRoot: ((Path, ChangeId) -> Path)? = null
 
     override fun capabilities(root: Path): SddResult<OpenSpecCapabilities> =
         if (!available) failure(FailureCode.OPENSPEC_CLI_NOT_FOUND)
@@ -43,7 +44,7 @@ internal class FakeOpenSpecCli : OpenSpecCli {
                 throw IllegalStateException("simulated process interruption")
             }
         }
-        return SddResult.Success(CreatedOpenSpecChange(changeId, schema, changeRoot))
+        return SddResult.Success(CreatedOpenSpecChange(changeId, schema, returnedRoot?.invoke(root, changeId) ?: changeRoot))
     }
 
     override fun status(root: Path, changeId: ChangeId): SddResult<OpenSpecChangeStatus> {
