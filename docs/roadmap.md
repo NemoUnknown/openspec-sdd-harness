@@ -1,14 +1,14 @@
 # SDD Harness: roadmap развития
 
 - Статус: порядок real-CLI проверки согласован; этап 1 проверен 2026-09-28; остальные этапы — проект для согласования
-- Обновлено: 2026-09-28
+- Обновлено: 2026-10-10
 - Область: архитектура и последовательность работ; этот документ не объявляет новые возможности реализованными
 
 ## Цель и текущее положение
 
 Harness остаётся локальным, agent-agnostic Kotlin/JVM-оркестратором. Он хранит собственные решения, evidence и состояние; OpenSpec предоставляет версионируемую внешнюю модель изменений и CLI; конкретные CLI-агенты подключаются через отдельную границу. Работа должна продолжаться из файлов репозитория без зависимости от истории чата.
 
-Реализованы базовый `project-exploration`, локальная интеграция Claude Code/Qwen Code и Tasks 1–6 [плана authoring lifecycle](superpowers/plans/2026-09-12-openspec-authoring-lifecycle.md), включая `sdd start` в ветке `codex/openspec-authoring-continue` (`eeb3bc3`). Tasks 7–15 ещё не выполнены. Исторический план authoring закрепляет OpenSpec 1.13.0 и относит real-CLI проверку к Task 15. Согласованный отдельный slice уже проверил адаптер и `sdd start` на настоящем OpenSpec 1.13.2 из временной установки; [результаты и границы проверки](development/openspec-1.13.2-compatibility.md) сохранены рядом с проектом. Это не доказывает совместимость с 1.9.x.
+Реализованы базовый `project-exploration`, локальная интеграция Claude Code/Qwen Code и Tasks 1–7 [плана authoring lifecycle](superpowers/plans/2026-09-12-openspec-authoring-lifecycle.md), включая `sdd start` и нейтральную границу authoring-результатов в ветке `codex/openspec-authoring-continue`. Tasks 8–15 ещё не выполнены. Исторический план authoring закрепляет OpenSpec 1.13.0 и относит real-CLI проверку к Task 15. Согласованный отдельный slice уже проверил адаптер и `sdd start` на настоящем OpenSpec 1.13.2 из временной установки; [результаты и границы проверки](development/openspec-1.13.2-compatibility.md) сохранены рядом с проектом. Это не доказывает совместимость с 1.9.x.
 
 Этот roadmap переносит согласованное направление из обсуждения «Изучение CLM и Jev» с поправкой на фактическое состояние репозитория. Исторические spec/plan и RED/GREEN-журнал не переписываются задним числом. Перед новыми инкрементами сначала согласуется последовательность ниже.
 
@@ -26,7 +26,7 @@ Harness остаётся локальным, agent-agnostic Kotlin/JVM-орке�
 |---|---|---|
 | 0. Сверка roadmap и плана | Ближайший порядок согласован; остальные открытые решения reviewed отдельно, исторический authoring-план не переписан | До нового кода |
 | 1. Контракт OpenSpec 1.13.2 — проверен | Отдельные real-CLI тесты для `schemas`, `new change`, `status`, `instructions`, `validate` и `sdd start`; зафиксированы JSON-формы, capability-пробы и ошибки | Временная установка CLI 1.13.2 и изолированные fixtures; [evidence](development/openspec-1.13.2-compatibility.md) |
-| 2. Завершение authoring lifecycle | Tasks 7–14 доведены RED → GREEN; Task 15 адаптирован к подтверждённому CLI-контракту, выпущены руководства EN/RU и состояние `READY_FOR_DELIVERY` | Этап 1; три явных approval; без source implementation/apply/archive |
+| 2. Завершение authoring lifecycle | Task 7 выполнен; Tasks 8–14 доведены RED → GREEN; Task 15 адаптирован к подтверждённому CLI-контракту, выпущены руководства EN/RU и состояние `READY_FOR_DELIVERY` | Этап 1; три явных approval; без source implementation/apply/archive |
 | 3. Версионная совместимость | Стабильный нормализованный OpenSpec port, capability probes, поддержка выбранной линии 1.9.x и контрактная матрица версий | Отдельная spec/plan; не ломать 1.13.x путь |
 | 4. Долгоживущая работа | `goal → roadmap → slice → result` и явная связь slice с обычным OpenSpec change; результат slice пересматривает roadmap | `/work` остаётся опциональным и экспериментальным |
 | 5. Delivery lifecycle | Отдельная spec/plan для implementation → tests → review → verify → archive и повторной коррекции | Не смешивать с текущим authoring plan |
@@ -70,7 +70,7 @@ CLM можно оценивать как локальную capability толь�
 
 Согласованное решение: real-CLI проверка OpenSpec 1.13.2 выносится из Task 15 перед Task 7 как самостоятельный compatibility slice. Сначала проверяется уже существующий адаптер и `sdd start`; затем продолжается расширение authoring. Остальные пункты выше остаются открытыми.
 
-Для этого slice выполнен [отдельный план real-CLI контракта 1.13.2](superpowers/plans/2026-09-28-openspec-1-13-2-real-cli-contract.md). Следующее действие — Task 7 исходного authoring-плана; остальные пункты roadmap выше остаются открытыми.
+Для этого slice выполнен [отдельный план real-CLI контракта 1.13.2](superpowers/plans/2026-09-28-openspec-1-13-2-real-cli-contract.md). Следующее действие — Task 8 исходного authoring-плана: транзакционная публикация candidate-артефактов; остальные пункты roadmap выше остаются открытыми.
 
 ## Источники
 

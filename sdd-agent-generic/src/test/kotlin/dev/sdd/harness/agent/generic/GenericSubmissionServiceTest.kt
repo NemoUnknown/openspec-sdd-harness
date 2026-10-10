@@ -19,6 +19,46 @@ import kotlin.test.assertFalse
 
 class GenericSubmissionServiceTest {
     @Test
+    fun `bounds result size before allocating submitted bytes`() {
+        val root = executionRoot()
+        val submitted = root.resolve("oversized.json")
+        Files.newByteChannel(submitted, java.nio.file.StandardOpenOption.CREATE_NEW,
+            java.nio.file.StandardOpenOption.WRITE).use {
+            it.position(Int.MAX_VALUE.toLong() + 1)
+            it.write(java.nio.ByteBuffer.wrap(byteArrayOf(0)))
+        }
+        try {
+            val result = GenericSubmissionService().submit(root, ExecutionId("exec-0001"), submitted)
+            assertEquals(FailureCode.ROLE_OUTPUT_INVALID, (result as SddResult.Failure).failure.code)
+            assertFalse(Files.exists(root.resolve(".sdd/runtime/executions/exec-0001/submission.json")))
+            assertFalse(Files.exists(root.resolve(".sdd/runtime/executions/exec-0001/result.json")))
+        } finally {
+            Files.deleteIfExists(submitted)
+        }
+    }
+
+    @Test
+    fun `persists arbitrary caller validated results and sorted scalar attributes idempotently`() {
+        val root = executionRoot()
+        val submitted = root.resolve("arbitrary.json").also { it.writeText("{\"answer\":42}") }
+        val validator = dev.sdd.harness.agent.RoleResultValidator {
+            SddResult.Success(dev.sdd.harness.agent.ValidatedRoleResult(
+                ExecutionId("exec-0001"), RoleResultStatus.COMPLETED,
+                linkedMapOf("z" to "last", "a" to "first"),
+            ))
+        }
+        val service = GenericSubmissionService()
+        val first = service.submit(root, ExecutionId("exec-0001"), submitted, validator)
+        val second = service.submit(root, ExecutionId("exec-0001"), submitted, validator)
+        assertEquals(first, second)
+        val receipt = (first as SddResult.Success).value
+        assertEquals(mapOf("a" to "first", "z" to "last"), receipt.attributes)
+        assertEquals("{\"answer\":42}", receipt.resultFile.readText())
+        val saved = root.resolve(".sdd/runtime/executions/exec-0001/submission.json").readText()
+        assertEquals(true, saved.indexOf("\"a\"") < saved.indexOf("\"z\""))
+    }
+
+    @Test
     fun `accepts and stores a valid project explorer result`() {
         val root = executionRoot()
         val resultFile = root.resolve("result-input.json").also { it.writeText(validResult) }
@@ -42,7 +82,7 @@ class GenericSubmissionServiceTest {
                 .submit(root, ExecutionId("exec-0001"), submitted) as SddResult.Success).value
 
             assertEquals(status, receipt.status)
-            assertEquals(2, receipt.userIntentGapCount)
+            assertEquals("2", receipt.attributes["userIntentGapCount"])
             assertEquals(acceptedAt, receipt.acceptedAt)
         }
     }
@@ -102,7 +142,7 @@ class GenericSubmissionServiceTest {
                 "7f14d8aa01afc3ee7305adf22554620e16114d20bee6fb64b74e8e2940cfbcee",
                 root.resolve(".sdd/runtime/executions/exec-0001/result.json"),
                 RoleResultStatus.COMPLETED,
-                0,
+                mapOf("userIntentGapCount" to "0"),
                 receiptTime,
             ),
             (result as SddResult.Success).value,
@@ -125,7 +165,7 @@ class GenericSubmissionServiceTest {
     }
 
     @Test
-    fun `rejects an unsupported role result status`() {
+    fun `propagates caller validation failure without persisting the result`() {
         val root = executionRoot()
         val invalid = root.resolve("invalid-status.json").also {
             it.writeText(validResult.replace("COMPLETED", "DONE"))
@@ -134,6 +174,8 @@ class GenericSubmissionServiceTest {
         val result = GenericSubmissionService().submit(root, ExecutionId("exec-0001"), invalid)
 
         assertEquals(FailureCode.ROLE_OUTPUT_INVALID, (result as SddResult.Failure).failure.code)
+        assertFalse(Files.exists(root.resolve(".sdd/runtime/executions/exec-0001/submission.json")))
+        assertFalse(Files.exists(root.resolve(".sdd/runtime/executions/exec-0001/result.json")))
     }
 
     @Test
@@ -235,6 +277,21 @@ class GenericSubmissionServiceTest {
     private fun executionRoot() = createTempDirectory("sdd-submit").also {
         it.resolve(".sdd/runtime/executions/exec-0001").createDirectories()
     }
+
+    private fun GenericSubmissionService.submit(root: Path, id: ExecutionId, file: Path): SddResult<SubmissionReceipt> =
+        submit(root, id, file, dev.sdd.harness.agent.RoleResultValidator { bytes ->
+            try {
+                val value = kotlinx.serialization.json.Json.parseToJsonElement(bytes.decodeToString())
+                    as kotlinx.serialization.json.JsonObject
+                val status = RoleResultStatus.valueOf((value.getValue("status") as kotlinx.serialization.json.JsonPrimitive).content)
+                SddResult.Success(dev.sdd.harness.agent.ValidatedRoleResult(
+                    ExecutionId((value.getValue("executionId") as kotlinx.serialization.json.JsonPrimitive).content),
+                    status, mapOf("userIntentGapCount" to (value.getValue("userIntentGaps") as kotlinx.serialization.json.JsonArray).size.toString()),
+                ))
+            } catch (_: Exception) {
+                SddResult.Failure(dev.sdd.harness.core.error.SddFailure(FailureCode.ROLE_OUTPUT_INVALID, "Invalid fixture result"))
+            }
+        })
 
     private val validResult = """{"executionId":"exec-0001","status":"COMPLETED","project":{"buildSystem":"GRADLE","javaVersion":"21","springBootVersion":"3.5.1"},"dependencies":[],"conventions":[],"analogousImplementations":[],"reuseCandidates":[],"userIntentGaps":[]}"""
 

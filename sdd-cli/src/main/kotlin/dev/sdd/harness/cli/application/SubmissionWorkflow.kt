@@ -109,7 +109,7 @@ internal class SubmissionWorkflow(
             }
             val transitionFingerprint = persistedAttempt?.fingerprint ?: recordFingerprint
 
-            val receiptResult = submissions.submit(root, executionId, resultFile)
+            val receiptResult = submissions.submit(root, executionId, resultFile, ProjectExplorerResultValidator())
             if (receiptResult is SddResult.Failure) return@withLock receiptResult
             val receipt = (receiptResult as SddResult.Success).value
             val artifact = Artifact(
@@ -146,7 +146,7 @@ internal class SubmissionWorkflow(
                         record.outputSchemaHash == FeatureWorkflow.outputSchemaHash,
                     repositoryMatches = record.revision.snapshotHash == currentRevision.snapshotHash,
                     openSpecMatches = currentInputs != null && record.contextInputs == currentInputs,
-                    unresolvedUserIntent = receipt.userIntentGapCount > 0,
+                    unresolvedUserIntent = receipt.attributes.getValue("userIntentGapCount").toInt() > 0,
                 ),
             )
             if (evaluation.decision == GateDecision.SATISFIED) {

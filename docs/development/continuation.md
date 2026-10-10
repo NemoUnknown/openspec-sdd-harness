@@ -13,7 +13,7 @@ Use the checked-in Gradle wrapper. IntelliJ IDEA is optional; no step depends on
 1. Read the architecture, ADR, current artifact/evidence/gate state design, and implementation plan linked from `README.md`.
 2. Run `git status --short --branch` and preserve unrelated changes.
 3. Run `GRADLE_USER_HOME="$PWD/.gradle" ./gradlew --no-daemon --non-interactive -Dorg.gradle.vfs.watch=false clean check`.
-4. Use `docs/development/red-green-log.md` as the durable TDD record. Create a new approved spec before extending the continuation boundary below.
+4. Use `docs/development/red-green-log.md` as the durable TDD record. Continue the approved authoring plan at the boundary below; a new spec is needed only for scope outside that plan.
 
 Repository-owned files override remembered chat context.
 
@@ -119,6 +119,12 @@ git diff --check
 git status --short
 ```
 
-## Next design boundary
+## Current authoring boundary and next task
 
-The next increment starts only with a new approved design for the OpenSpec authoring lifecycle: proposal, questions, design, tasks, approval gates, durable artifacts, and the JSON outcomes consumed by the same skill. None of proposal, questions, design, or tasks is operational in this increment. The current `feature` workflow remains limited to `project-exploration`; it does not author later lifecycle artifacts. A subsequent delivery-lifecycle design may address implementation, review, correction loops, and final gates without introducing vendor-specific workflow logic.
+Tasks 1–7 of the approved [authoring lifecycle plan](../superpowers/plans/2026-09-12-openspec-authoring-lifecycle.md) are implemented on `codex/openspec-authoring-continue`. The [design](../superpowers/specs/2026-09-11-openspec-authoring-lifecycle-design.md) remains the authority. `sdd start` provides recoverable intake; execution packages can now carry optional authoring contracts and a `candidate/` directory. Generic submission delegates role-specific parsing to a caller-supplied validator and persists deterministic scalar receipt attributes. Legacy project-explorer receipts remain readable.
+
+The CLI-layer authoring validator checks versioned envelopes, artifact identities, operation ownership, target containment, candidate symlinks, byte/count limits, and typed questions. It does not publish files. Proposal/questions/design/tasks dispatch and approvals are not operational yet; the current `feature` workflow still runs only `project-exploration`.
+
+Continue with **Task 8: transactional candidate promotion**. Validate candidates in an isolated mirror before changing canonical OpenSpec files, revalidate containment and candidate bytes at publication time, and implement recoverable receipts with state written last. Validation at Task 7 is not a guarantee against later filesystem changes. Tasks 9–15 then wire authoring orchestration and EN/RU guides. The [OpenSpec 1.13.2 compatibility evidence](openspec-1.13.2-compatibility.md) supplies the real-CLI baseline; it does not establish 1.9.x support.
+
+Deferred non-blocking Task 7 test additions: exact positive boundaries at 128 operations, 32 questions, and 4 MiB aggregate candidate bytes, plus a completed empty question-review result. Rejection and ordinary acceptance cases are covered. A separate delivery-lifecycle design is still required for source implementation, review, correction loops, and final gates.

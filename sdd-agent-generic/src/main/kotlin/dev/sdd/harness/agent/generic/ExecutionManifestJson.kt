@@ -13,7 +13,20 @@ internal data class ExecutionManifestJson(
     val output: OutputJson,
     val permissions: PermissionsJson,
     val createdAt: String,
+    val authoring: AuthoringJson? = null,
 )
+
+@Serializable
+internal data class AuthoringJson(
+    val kind: String,
+    val artifactIds: List<String>,
+    val revision: Int,
+    val graphHash: String,
+    val instructionHash: String,
+    val targets: List<GeneratedTargetJson>,
+)
+
+@Serializable internal data class GeneratedTargetJson(val pattern: String, val glob: Boolean)
 
 @Serializable internal data class RoleJson(val id: String, val version: String)
 @Serializable

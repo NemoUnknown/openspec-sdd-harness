@@ -32,6 +32,45 @@ import kotlinx.serialization.json.jsonPrimitive
 
 class GenericExecutionExporterTest {
     @Test
+    fun `authoring metadata round trips with a candidate directory while legacy metadata stays absent`() {
+        val root = createTempDirectory("sdd-authoring-export")
+        val source = root.resolve("input.txt").also { it.writeText("context") }
+        val contract = dev.sdd.harness.agent.AuthoringExecutionContract(
+            dev.sdd.harness.agent.AuthoringExecutionKind.ARTIFACT,
+            listOf(dev.sdd.harness.core.id.AuthoringArtifactId("proposal")),
+            1, ArtifactHash("a".repeat(64)), ArtifactHash("b".repeat(64)),
+            listOf(dev.sdd.harness.core.authoring.GeneratedTarget("proposal.md", false)),
+        )
+        val exported = (GenericExecutionExporter().export(root, executionPackage(source, source).copy(
+            authoring = contract,
+        )) as SddResult.Success).value.directory
+        assertEquals(true, Files.isDirectory(exported.resolve("candidate")))
+        assertEquals(contract, (GenericExecutionReader().load(root, ExecutionId("exec-0001")) as SddResult.Success).value.authoring)
+
+        val legacy = createTempDirectory("sdd-legacy-export")
+        val input = legacy.resolve("input.txt").also { it.writeText("legacy") }
+        GenericExecutionExporter().export(legacy, executionPackage(input, input))
+        assertEquals(null, (GenericExecutionReader().load(legacy, ExecutionId("exec-0001")) as SddResult.Success).value.authoring)
+    }
+
+    @Test
+    fun `rejects unsafe or malformed authoring targets before publishing a package`() {
+        listOf("../proposal.md", "/proposal.md", "C:/proposal.md", "specs/[invalid", "proposal*.md").forEach { target ->
+            val root = createTempDirectory("sdd-authoring-invalid")
+            val source = root.resolve("input.txt").also { it.writeText("context") }
+            val authoring = dev.sdd.harness.agent.AuthoringExecutionContract(
+                dev.sdd.harness.agent.AuthoringExecutionKind.ARTIFACT,
+                listOf(dev.sdd.harness.core.id.AuthoringArtifactId("proposal")), 1,
+                ArtifactHash("a".repeat(64)), ArtifactHash("b".repeat(64)),
+                listOf(dev.sdd.harness.core.authoring.GeneratedTarget(target, target.startsWith("specs/"))),
+            )
+            val result = GenericExecutionExporter().export(root, executionPackage(source, source).copy(authoring = authoring))
+            assertEquals(true, result is SddResult.Failure, target)
+            assertFalse(Files.exists(root.resolve(".sdd/runtime/executions/exec-0001")))
+        }
+    }
+
+    @Test
     fun `exports a deterministic manifest task schema and sorted context`() {
         val root = createTempDirectory("sdd-generic-export")
         val sources = root.resolve("inputs").createDirectories()

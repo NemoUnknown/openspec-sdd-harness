@@ -1,6 +1,7 @@
 package dev.sdd.harness.agent.generic
 
 import dev.sdd.harness.core.error.FailureCode
+import dev.sdd.harness.agent.AuthoringExecutionContract
 import dev.sdd.harness.core.error.SddFailure
 import dev.sdd.harness.core.error.SddResult
 import dev.sdd.harness.core.evidence.EvidenceInput
@@ -30,6 +31,7 @@ public data class GenericExecutionRecord(
     val outputSchemaHash: String,
     val createdAt: Instant,
     val directory: Path,
+    val authoring: AuthoringExecutionContract? = null,
 )
 
 public class GenericExecutionReader {
@@ -79,6 +81,7 @@ public class GenericExecutionReader {
                     outputSchemaHash = manifest.output.schemaHash,
                     createdAt = Instant.parse(manifest.createdAt),
                     directory = directory,
+                    authoring = manifest.authoring?.toContract(),
                 ),
             )
         } catch (error: Exception) {

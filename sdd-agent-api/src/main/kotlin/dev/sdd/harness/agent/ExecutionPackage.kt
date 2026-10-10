@@ -18,6 +18,7 @@ public data class ExecutionPackage(
     val permissions: RolePermissions,
     val revision: RepositoryRevision,
     val createdAt: Instant,
+    val authoring: AuthoringExecutionContract? = null,
 )
 
 public data class ContextResource(

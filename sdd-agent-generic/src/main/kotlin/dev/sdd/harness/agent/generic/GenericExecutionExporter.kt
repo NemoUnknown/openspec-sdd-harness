@@ -33,6 +33,7 @@ public class GenericExecutionExporter {
             temporary.createDirectories()
             temporary.resolve("task.md").writeText(executionPackage.task.instructions)
             temporary.resolve("output.schema.json").writeText(executionPackage.outputContract.schema)
+            if (executionPackage.authoring != null) temporary.resolve("candidate").createDirectories()
 
             val repositoryRoot = root.toRealPath()
             executionPackage.context.sortedBy { it.relativePath.joinToString("/") }.forEach { resource ->
@@ -79,6 +80,7 @@ public class GenericExecutionExporter {
             permissions.outputWriteScopes,
         ),
         createdAt = createdAt.toString(),
+        authoring = authoring?.toJson(),
     )
 
     private fun sha256(content: ByteArray): String = MessageDigest.getInstance("SHA-256")

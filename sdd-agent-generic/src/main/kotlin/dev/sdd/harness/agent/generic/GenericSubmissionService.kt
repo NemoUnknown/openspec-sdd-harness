@@ -1,6 +1,7 @@
 package dev.sdd.harness.agent.generic
 
 import dev.sdd.harness.agent.RoleResultStatus
+import dev.sdd.harness.agent.RoleResultValidator
 import dev.sdd.harness.core.error.FailureCode
 import dev.sdd.harness.core.error.SddFailure
 import dev.sdd.harness.core.error.SddResult
@@ -18,23 +19,20 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 public data class SubmissionReceipt(
     val executionId: ExecutionId,
     val resultHash: String,
     val resultFile: Path,
     val status: RoleResultStatus,
-    val userIntentGapCount: Int,
+    val attributes: Map<String, String>,
     val acceptedAt: Instant,
 )
 
 public class GenericSubmissionService(
     private val clock: Clock = Clock.systemUTC(),
 ) {
-    public fun submit(root: Path, expectedExecutionId: ExecutionId, submittedFile: Path): SddResult<SubmissionReceipt> {
+    public fun submit(root: Path, expectedExecutionId: ExecutionId, submittedFile: Path, validator: RoleResultValidator): SddResult<SubmissionReceipt> {
         val directoryResult = resolveExecutionDirectory(root, expectedExecutionId, createExecutionsRoot = false)
         if (directoryResult is SddResult.Failure) return directoryResult
         val executionDirectory = (directoryResult as SddResult.Success).value
@@ -43,14 +41,17 @@ public class GenericSubmissionService(
         }
 
         val bytes = try {
-            Files.readAllBytes(submittedFile)
+            if (Files.size(submittedFile) > MAX_RESULT_BYTES) {
+                return failure(FailureCode.ROLE_OUTPUT_INVALID, "Role output is invalid: result exceeds 1048576 bytes")
+            }
+            Files.newInputStream(submittedFile).use { it.readNBytes(MAX_RESULT_BYTES + 1) }
         } catch (error: Exception) {
             return failure(FailureCode.IO_FAILURE, "Could not read submitted result: ${error.message}")
         }
         if (bytes.size > MAX_RESULT_BYTES) {
             return failure(FailureCode.ROLE_OUTPUT_INVALID, "Role output is invalid: result exceeds 1048576 bytes")
         }
-        val content = try {
+        try {
             Charsets.UTF_8.newDecoder()
                 .onMalformedInput(REPORT)
                 .onUnmappableCharacter(REPORT)
@@ -59,13 +60,13 @@ public class GenericSubmissionService(
         } catch (_: CharacterCodingException) {
             return failure(FailureCode.ROLE_OUTPUT_INVALID, "Role output is invalid: result is not valid UTF-8")
         }
-        val parsedResult = parseProjectExplorerResult(content)
+        val parsedResult = validator.validate(bytes)
         if (parsedResult is SddResult.Failure) return parsedResult
         val parsed = (parsedResult as SddResult.Success).value
-        if (parsed.executionId != expectedExecutionId.value) {
+        if (parsed.executionId != expectedExecutionId) {
             return failure(
                 FailureCode.EXECUTION_ID_MISMATCH,
-                "Expected execution '${expectedExecutionId.value}', received '${parsed.executionId}'",
+                "Expected execution '${expectedExecutionId.value}', received '${parsed.executionId.value}'",
             )
         }
         val cleanup = cleanInterruptedTemporaryFiles(executionDirectory)
@@ -82,7 +83,7 @@ public class GenericSubmissionService(
                 hash,
                 resultFile,
                 parsed.status,
-                parsed.userIntentGapCount,
+                parsed.attributes.toSortedMap(),
                 clock.instant(),
             )
             when (writeReceiptCreateNew(executionDirectory, candidate)) {
@@ -99,32 +100,12 @@ public class GenericSubmissionService(
         if (receipt.resultHash != hash) {
             return failure(FailureCode.EXECUTION_ALREADY_COMPLETED, "Execution already has different content")
         }
-        if (receipt.status != parsed.status || receipt.userIntentGapCount != parsed.userIntentGapCount) {
+        if (receipt.status != parsed.status || receipt.attributes != parsed.attributes) {
             return failure(FailureCode.RUNTIME_DATA_INVALID, "Submission receipt does not match its result")
         }
         val persistedResult = writeOrVerifyResult(executionDirectory, resultFile, bytes)
         if (persistedResult is SddResult.Failure) return persistedResult
         return SddResult.Success(receipt)
-    }
-
-    private data class ParsedProjectExplorerResult(
-        val executionId: String,
-        val status: RoleResultStatus,
-        val userIntentGapCount: Int,
-    )
-
-    private fun parseProjectExplorerResult(content: String): SddResult<ParsedProjectExplorerResult> = try {
-        val result = Json.parseToJsonElement(content).jsonObject
-        val executionId = result.getValue("executionId").jsonPrimitive.content
-        val status = RoleResultStatus.entries.singleOrNull { it.name == result.getValue("status").jsonPrimitive.content }
-            ?: error("unsupported status '${result.getValue("status").jsonPrimitive.content}'")
-        result.getValue("project").jsonObject
-        REQUIRED_ARRAYS.forEach { result.getValue(it).jsonArray }
-        SddResult.Success(
-            ParsedProjectExplorerResult(executionId, status, result.getValue("userIntentGaps").jsonArray.size),
-        )
-    } catch (error: Exception) {
-        failure(FailureCode.ROLE_OUTPUT_INVALID, "Role output is invalid: ${error.message}")
     }
 
     private fun readReceipt(
@@ -150,14 +131,15 @@ public class GenericSubmissionService(
                 ?: error("unsupported status '${stored.status}'")
             require(stored.executionId == expectedExecutionId.value) { "receipt execution ID does not match directory" }
             require(SHA256_REGEX.matches(stored.resultHash)) { "receipt result hash is invalid" }
-            require(stored.userIntentGapCount >= 0) { "receipt user intent gap count is negative" }
+            require(stored.userIntentGapCount == null || stored.userIntentGapCount >= 0) { "receipt user intent gap count is negative" }
+            require(stored.userIntentGapCount == null || stored.attributes.isEmpty()) { "receipt mixes legacy and generic attributes" }
             SddResult.Success(
                 SubmissionReceipt(
                     expectedExecutionId,
                     stored.resultHash,
                     resultFile,
                     status,
-                    stored.userIntentGapCount,
+                    if (stored.userIntentGapCount != null) mapOf("userIntentGapCount" to stored.userIntentGapCount.toString()) else stored.attributes.toSortedMap(),
                     Instant.parse(stored.acceptedAt),
                 ),
             )
@@ -174,8 +156,8 @@ public class GenericSubmissionService(
                     receipt.executionId.value,
                     receipt.resultHash,
                     receipt.status.name,
-                    receipt.userIntentGapCount,
-                    receipt.acceptedAt.toString(),
+                    acceptedAt = receipt.acceptedAt.toString(),
+                    attributes = receipt.attributes.toSortedMap(),
                 ),
             ) + "\n").encodeToByteArray(),
             ".submission-",
@@ -255,13 +237,6 @@ public class GenericSubmissionService(
         const val MAX_RESULT_BYTES = 1_048_576
         const val MAX_WINNER_VERIFICATION_ATTEMPTS = 2
         val SHA256_REGEX = Regex("[0-9a-f]{64}")
-        val REQUIRED_ARRAYS = listOf(
-            "dependencies",
-            "conventions",
-            "analogousImplementations",
-            "reuseCandidates",
-            "userIntentGaps",
-        )
     }
 }
 
@@ -270,8 +245,9 @@ private data class SubmissionReceiptJson(
     val executionId: String,
     val resultHash: String,
     val status: String,
-    val userIntentGapCount: Int,
     val acceptedAt: String,
+    val attributes: Map<String, String> = emptyMap(),
+    val userIntentGapCount: Int? = null,
 )
 
 private fun failure(code: FailureCode, message: String): SddResult.Failure =
