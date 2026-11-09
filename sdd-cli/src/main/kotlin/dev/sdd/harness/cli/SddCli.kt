@@ -11,6 +11,8 @@ public class SddCli(
     private val initCommand: InitCommand,
     private val doctorCommand: DoctorCommand,
     private val startCommand: StartCommand,
+    private val approveCommand: ApproveCommand,
+    private val rejectCommand: RejectCommand,
 ) {
     public fun run(arguments: List<String>, workingDirectory: Path, out: PrintStream, err: PrintStream, stdin: InputStream = System.`in`): Int {
         val (format, commandArguments) = if (arguments.take(2) == listOf("--format", "json")) {
@@ -32,6 +34,11 @@ public class SddCli(
     ): Int =
         when {
             arguments.firstOrNull() == "start" -> startCommand.run(workingDirectory, arguments, format, stdin, out, err)
+            arguments.size == 3 && arguments[0] == "approve" -> approveCommand.run(workingDirectory, arguments[1], arguments[2], format, out, err)
+            arguments.size == 5 && arguments[0] == "reject" && arguments[3] == "--feedback-file" ->
+                rejectCommand.run(workingDirectory, arguments[1], arguments[2], Path.of(arguments[4]), format, out, err)
+            arguments.firstOrNull() == "approve" -> usage(format, "approve", "Usage: sdd approve <change-id> <checkpoint>", out, err)
+            arguments.firstOrNull() == "reject" -> usage(format, "reject", "Usage: sdd reject <change-id> <checkpoint> --feedback-file <path>", out, err)
             format == CliOutputFormat.JSON && arguments.firstOrNull() == "init" -> {
                 usage(format, "init", "Usage: sdd init is not available with --format json", out, err)
             }

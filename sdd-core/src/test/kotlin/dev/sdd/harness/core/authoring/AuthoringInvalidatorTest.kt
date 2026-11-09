@@ -16,6 +16,18 @@ class AuthoringInvalidatorTest {
     private val invalidator = AuthoringInvalidator()
 
     @Test
+    fun `source drift supersedes current authoring work but preserves audit history`() {
+        val original = completeState()
+
+        val updated = invalidator.sourceDrift(original)
+
+        assertTrue(updated.revisions.all { it.disposition == RecordDisposition.SUPERSEDED })
+        assertTrue(updated.questionRounds.all { it.disposition == RecordDisposition.SUPERSEDED })
+        assertEquals(original.decisions, updated.decisions)
+        assertEquals(original.revisions.size, updated.revisions.size)
+    }
+
+    @Test
     fun `proposal revision supersedes questions planning tasks and every approval`() {
         val original = completeState()
 

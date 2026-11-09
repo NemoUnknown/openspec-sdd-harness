@@ -44,13 +44,21 @@ private fun renderNextOutcome(
                 put("type", "READY")
                 put("changeId", change)
                 put("executionId", outcome.executionId.value)
-                put("roleId", FeatureWorkflow.roleId.value)
+                put("roleId", outcome.roleId.value)
                 put("executionDirectory", ".sdd/runtime/executions/${outcome.executionId.value}")
                 put("resultCandidate", ".sdd/runtime/outbox/${outcome.executionId.value}.json")
                 put("reused", outcome.reused)
             },
             out,
         )
+        is NextWorkflowOutcome.ApprovalRequired -> JsonCliOutput.success("next", buildJsonObject {
+            put("type", "APPROVAL_REQUIRED")
+            put("changeId", change)
+            put("checkpointId", outcome.checkpoint.value)
+            put("subject", JsonArray(outcome.subject.map { binding -> buildJsonObject {
+                put("path", binding.path); put("hash", binding.hash.value)
+            } }))
+        }, out)
         NextWorkflowOutcome.Complete -> JsonCliOutput.success(
             "next",
             buildJsonObject {
@@ -78,8 +86,13 @@ private fun renderNextOutcome(
 internal fun renderNextOutcome(outcome: NextWorkflowOutcome, out: PrintStream): Int = when (outcome) {
     is NextWorkflowOutcome.Ready -> {
         out.println("Execution ${outcome.executionId.value} ready${if (outcome.reused) " (reused)" else ""}")
-        out.println("Role: ${FeatureWorkflow.roleId.value}")
+        out.println("Role: ${outcome.roleId.value}")
         out.println("Submit: sdd submit ${outcome.executionId.value} <result.json>")
+        0
+    }
+    is NextWorkflowOutcome.ApprovalRequired -> {
+        out.println("Approval required: ${outcome.checkpoint.value}")
+        outcome.subject.forEach { out.println("${it.path} ${it.hash.value}") }
         0
     }
     NextWorkflowOutcome.Complete -> {

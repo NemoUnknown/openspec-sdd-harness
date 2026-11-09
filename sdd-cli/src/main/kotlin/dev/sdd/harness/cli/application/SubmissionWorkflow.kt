@@ -31,11 +31,19 @@ import dev.sdd.harness.openspec.ChangeSource
 import dev.sdd.harness.vcs.RevisionSource
 import java.nio.file.Path
 
+internal sealed interface SubmissionOutcome
+
+internal data class AuthoringSubmissionOutcome(
+    val executionId: ExecutionId,
+    val resultHash: String,
+    val bindings: List<dev.sdd.harness.core.authoring.ContentBinding>,
+) : SubmissionOutcome
+
 internal data class SubmissionWorkflowOutcome(
     val executionId: ExecutionId,
     val resultHash: String,
     val gateEvaluation: GateEvaluation,
-)
+) : SubmissionOutcome
 
 internal class SubmissionWorkflow(
     private val reader: GenericExecutionReader,
@@ -44,6 +52,7 @@ internal class SubmissionWorkflow(
     private val revisionSource: RevisionSource,
     private val store: FileRuntimeStore,
     private val changeLock: ChangeLock,
+    private val authoring: AuthoringSubmissionWorkflow? = null,
     private val evaluator: ProjectContextGateEvaluator = ProjectContextGateEvaluator(),
     private val updater: WorkflowStateUpdater = WorkflowStateUpdater(),
 ) {
@@ -51,7 +60,7 @@ internal class SubmissionWorkflow(
         root: Path,
         executionId: ExecutionId,
         resultFile: Path,
-    ): SddResult<SubmissionWorkflowOutcome> {
+    ): SddResult<SubmissionOutcome> {
         val initialRecordResult = reader.load(root, executionId)
         if (initialRecordResult is SddResult.Failure) return initialRecordResult
         val initialRecord = (initialRecordResult as SddResult.Success).value
@@ -70,6 +79,10 @@ internal class SubmissionWorkflow(
                     FailureCode.RUNTIME_DATA_INVALID,
                     "Execution change ID changed while acquiring its lock",
                 )
+            }
+            if (record.authoring != null) {
+                return@withLock authoring?.submit(root, record, resultFile)
+                    ?: failure(FailureCode.RUNTIME_CONFLICT, "Authoring submission is not configured")
             }
 
             val stateResult = store.loadState(root, record.changeId)

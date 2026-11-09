@@ -15,6 +15,7 @@ import dev.sdd.harness.core.id.ChangeId
 import dev.sdd.harness.core.id.ExecutionId
 import dev.sdd.harness.core.id.GateId
 import dev.sdd.harness.core.id.RuntimeIdentifierPolicy
+import dev.sdd.harness.core.id.RoleId
 import dev.sdd.harness.core.workflow.ActionDefinition
 import dev.sdd.harness.core.workflow.AttemptDisposition
 import dev.sdd.harness.core.workflow.ChangeWorkflowState
@@ -29,7 +30,8 @@ import java.nio.file.Path
 import java.time.Clock
 
 internal sealed interface NextWorkflowOutcome {
-    data class Ready(val executionId: ExecutionId, val reused: Boolean) : NextWorkflowOutcome
+    data class Ready(val executionId: ExecutionId, val reused: Boolean, val roleId: RoleId = FeatureWorkflow.roleId) : NextWorkflowOutcome
+    data class ApprovalRequired(val checkpoint: dev.sdd.harness.core.id.ApprovalId, val subject: List<dev.sdd.harness.core.authoring.ContentBinding>) : NextWorkflowOutcome
     data object Complete : NextWorkflowOutcome
     data class Blocked(val gateIds: Set<GateId>) : NextWorkflowOutcome
     data object NoActionAvailable : NextWorkflowOutcome
@@ -44,6 +46,7 @@ internal class NextWorkflow(
     private val changeLock: ChangeLock,
     private val executionIds: ExecutionIdSource,
     private val clock: Clock,
+    private val authoring: AuthoringNextWorkflow? = null,
     private val decider: NextActionDecider = NextActionDecider(),
     private val updater: WorkflowStateUpdater = WorkflowStateUpdater(),
 ) {
@@ -82,7 +85,42 @@ internal class NextWorkflow(
                     (revisionResult as SddResult.Success).value,
                 )
                 is NextAction.Blocked -> SddResult.Success(NextWorkflowOutcome.Blocked(next.missingGates))
-                NextAction.Complete -> SddResult.Success(NextWorkflowOutcome.Complete)
+                NextAction.Complete -> {
+                    val bundle = (bundleResult as SddResult.Success).value
+                    val revision = (revisionResult as SddResult.Success).value
+                    val started = when (val result = authoring?.started(root, changeId)) {
+                        is SddResult.Failure -> return@withLock result
+                        is SddResult.Success -> result.value
+                        null -> false
+                    }
+                    if (!started) SddResult.Success(NextWorkflowOutcome.Complete)
+                    else {
+                        val expected = FeatureWorkflow.fingerprint(bundle, revision, FeatureWorkflow.role)
+                        val contextCurrent = state.attempts.any { it.disposition == AttemptDisposition.SATISFIED && it.fingerprint == expected }
+                        val published = when (val result = authoring!!.publishedFresh(root, changeId, revision, bundle)) {
+                            is SddResult.Failure -> return@withLock result
+                            is SddResult.Success -> result.value
+                        }
+                        if (published == true || (published == null && contextCurrent)) authoring.next(root, changeId, state, bundle, revision)
+                        else {
+                            when (val pending = authoring.hasPendingPromotion(root, state.activeExecutionId)) {
+                                is SddResult.Failure -> return@withLock pending
+                                is SddResult.Success -> if (pending.value) return@withLock failure(FailureCode.RUNTIME_CONFLICT,
+                                    "Publication is incomplete; retry submit for the active authoring execution")
+                            }
+                            if (published == false) {
+                                val invalidated = authoring.invalidateSourceDrift(root, changeId)
+                                if (invalidated is SddResult.Failure) return@withLock invalidated
+                            }
+                            val reset = state.copy(
+                                decisionState = ChangeWorkflowState.initial(changeId, FeatureWorkflow.id, FeatureWorkflow.VERSION).decisionState,
+                                latestGateEvaluation = null,
+                            )
+                            readyExecution(root, changeId, reset,
+                                NextAction.Ready(FeatureWorkflow.stageId, 0, ActionDefinition.ExecuteRole(FeatureWorkflow.roleId)), bundle, revision)
+                        }
+                    }
+                }
                 NextAction.NoActionAvailable -> SddResult.Success(NextWorkflowOutcome.NoActionAvailable)
             }
         }

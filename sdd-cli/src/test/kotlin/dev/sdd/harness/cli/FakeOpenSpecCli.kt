@@ -18,6 +18,8 @@ internal class FakeOpenSpecCli : OpenSpecCli {
     var interruptAfterCanonicalCreate = false
     var driftOnCanonicalCreate = false
     var returnedRoot: ((Path, ChangeId) -> Path)? = null
+    var instructionSuffix: String = ""
+    var validationValid: Boolean = true
 
     override fun capabilities(root: Path): SddResult<OpenSpecCapabilities> =
         if (!available) failure(FailureCode.OPENSPEC_CLI_NOT_FOUND)
@@ -61,14 +63,14 @@ internal class FakeOpenSpecCli : OpenSpecCli {
 
     override fun instructions(root: Path, changeId: ChangeId, artifactId: AuthoringArtifactId): SddResult<OpenSpecInstructions> =
         SddResult.Success(OpenSpecInstructions(
-            artifactId, "Write ${artifactId.value}", "", listOf(GeneratedTarget(
+            artifactId, "Write ${artifactId.value}$instructionSuffix", "", listOf(GeneratedTarget(
                 "${artifactId.value}${if (Files.exists(root.resolve("openspec/config.yaml")) && Files.readString(root.resolve("openspec/config.yaml")).contains("drift")) "-drift" else ""}.md",
                 false,
             )), emptyList(),
         ))
 
     override fun validate(root: Path, changeId: ChangeId): SddResult<OpenSpecValidation> =
-        SddResult.Success(OpenSpecValidation(true, emptyList()))
+        SddResult.Success(OpenSpecValidation(validationValid, emptyList()))
 
     private fun failure(code: FailureCode) = SddResult.Failure(SddFailure(code, code.name))
 

@@ -120,6 +120,19 @@ class ProcessGitRevisionSourceTest {
     }
 
     @Test
+    fun `snapshot ignores durable authoring state metadata but includes intake`() {
+        val fixture = FixtureProject.gitRepository()
+        val intake = fixture.root.resolve(".sdd/changes/add-cache/intake.md")
+        Files.createDirectories(intake.parent)
+        intake.writeText("Goal\n")
+        val before = success(ProcessGitRevisionSource().capture(fixture.root))
+        intake.parent.resolve("authoring-state.json").writeText("{\"revision\":1}\n")
+        val after = success(ProcessGitRevisionSource().capture(fixture.root))
+        assertEquals(before, after)
+        assertTrue(".sdd/changes/add-cache/intake.md" in after.changedPaths)
+    }
+
+    @Test
     fun `snapshot changes when a path status changes from untracked to staged`() {
         val fixture = FixtureProject.gitRepository()
         fixture.root.resolve("new.txt").writeText("same bytes\n")

@@ -79,7 +79,9 @@ public class ProcessGitRevisionSource : RevisionSource {
 
     private fun isRuntimePath(path: String): Boolean {
         val normalizedPath = normalizedPath(path)
-        return normalizedPath == ".sdd/runtime" || normalizedPath.startsWith(".sdd/runtime/")
+        if (normalizedPath == ".sdd/runtime" || normalizedPath.startsWith(".sdd/runtime/")) return true
+        val parts = normalizedPath.split('/')
+        return parts.size == 4 && parts[0] == ".sdd" && parts[1] == "changes" && parts[2].isNotBlank() && parts[3] == "authoring-state.json"
     }
 
     private fun normalizedPath(path: String): String = Path.of(path)

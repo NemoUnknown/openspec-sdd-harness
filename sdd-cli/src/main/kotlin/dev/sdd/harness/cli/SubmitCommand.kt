@@ -2,6 +2,7 @@ package dev.sdd.harness.cli
 
 import dev.sdd.harness.cli.application.SubmissionWorkflow
 import dev.sdd.harness.cli.application.SubmissionWorkflowOutcome
+import dev.sdd.harness.cli.application.AuthoringSubmissionOutcome
 import dev.sdd.harness.core.error.FailureCode
 import dev.sdd.harness.core.error.SddFailure
 import dev.sdd.harness.core.error.SddResult
@@ -40,8 +41,21 @@ public class SubmitCommand internal constructor(private val workflow: Submission
         return when (val result = workflow.submit(root, ExecutionId(execution), root.resolve(resultFile).normalize())) {
             is SddResult.Failure -> renderFailure("submit", result, format, out, err)
             is SddResult.Success -> when (format) {
-                CliOutputFormat.HUMAN -> renderSubmissionOutcome(result.value, out)
-                CliOutputFormat.JSON -> renderJsonSubmissionOutcome(result.value, out)
+                CliOutputFormat.HUMAN -> when (val value = result.value) {
+                    is SubmissionWorkflowOutcome -> renderSubmissionOutcome(value, out)
+                    is AuthoringSubmissionOutcome -> { out.println("Published proposal from ${value.executionId.value}"); 0 }
+                }
+                CliOutputFormat.JSON -> when (val value = result.value) {
+                    is SubmissionWorkflowOutcome -> renderJsonSubmissionOutcome(value, out)
+                    is AuthoringSubmissionOutcome -> JsonCliOutput.success("submit", buildJsonObject {
+                        put("type", "PUBLISHED")
+                        put("executionId", value.executionId.value)
+                        put("resultHash", value.resultHash)
+                        put("bindings", JsonArray(value.bindings.map { binding -> buildJsonObject {
+                            put("path", binding.path); put("hash", binding.hash.value)
+                        } }))
+                    }, out)
+                }
             }
         }
     }

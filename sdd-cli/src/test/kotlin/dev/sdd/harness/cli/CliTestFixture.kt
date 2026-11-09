@@ -7,8 +7,11 @@ import dev.sdd.harness.agent.generic.GenericSubmissionService
 import dev.sdd.harness.agent.local.AgentIntegrationOperations
 import dev.sdd.harness.agent.local.BuiltInAgentProviders
 import dev.sdd.harness.cli.application.NextWorkflow
+import dev.sdd.harness.cli.application.AuthoringNextWorkflow
 import dev.sdd.harness.cli.application.StatusQuery
 import dev.sdd.harness.cli.application.SubmissionWorkflow
+import dev.sdd.harness.cli.application.AuthoringSubmissionWorkflow
+import dev.sdd.harness.cli.application.DecisionWorkflow
 import dev.sdd.harness.cli.application.AuthoringPlanResolver
 import dev.sdd.harness.cli.application.StartWorkflow
 import dev.sdd.harness.cli.runtime.ChangeLock
@@ -58,22 +61,25 @@ internal class CliTestFixture private constructor(
     private val changeSource = FileOpenSpecChangeSource()
     private val revisionSource = ProcessGitRevisionSource()
     private val reader = GenericExecutionReader()
+    private val authoringStore = FileAuthoringStore()
+    private val exporter = GenericExecutionExporter()
     private val changeLock = ChangeLock()
     private val clock = Clock.fixed(Instant.parse("2026-08-28T10:15:30Z"), ZoneOffset.UTC)
+    private val ids = ExecutionIdSource {
+        injectedExecutionId ?: ExecutionId("exec-${nextExecutionNumber++.toString().padStart(4, '0')}")
+    }
     private val cli = SddCli(
         NextCommand(
             NextWorkflow(
                 changeSource,
                 revisionSource,
-                GenericExecutionExporter(),
+                exporter,
                 reader,
                 store,
                 changeLock,
-                ExecutionIdSource {
-                    injectedExecutionId
-                        ?: ExecutionId("exec-${nextExecutionNumber++.toString().padStart(4, '0')}")
-                },
+                ids,
                 clock,
+                AuthoringNextWorkflow(openSpec, authoringStore, store, exporter, reader, ids, clock),
             ),
         ),
         SubmitCommand(
@@ -84,12 +90,15 @@ internal class CliTestFixture private constructor(
                 revisionSource,
                 store,
                 changeLock,
+                AuthoringSubmissionWorkflow(openSpec, authoringStore, store, GenericSubmissionService(clock), changeSource, revisionSource),
             ),
         ),
         StatusCommand(StatusQuery(changeSource, store)),
         InitCommand(agentIntegrationOperations(detectedAgentVersionOutput)),
         DoctorCommand(agentIntegrationOperations(detectedAgentVersionOutput)),
-        StartCommand(StartWorkflow(openSpec, AuthoringPlanResolver(), FileAuthoringStore(), StartReceiptStore(), changeLock)),
+        StartCommand(StartWorkflow(openSpec, AuthoringPlanResolver(), authoringStore, StartReceiptStore(), changeLock)),
+        ApproveCommand(DecisionWorkflow(openSpec, authoringStore, store, changeLock, clock, revisionSource, changeSource)),
+        RejectCommand(DecisionWorkflow(openSpec, authoringStore, store, changeLock, clock, revisionSource, changeSource)),
     )
 
     init {

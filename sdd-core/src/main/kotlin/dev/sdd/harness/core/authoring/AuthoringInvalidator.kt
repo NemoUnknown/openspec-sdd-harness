@@ -4,6 +4,14 @@ import dev.sdd.harness.core.id.ApprovalId
 import dev.sdd.harness.core.id.AuthoringArtifactId
 
 public class AuthoringInvalidator {
+    public fun sourceDrift(state: AuthoringState): AuthoringState = state.copy(
+        revisions = state.revisions.map { revision ->
+            if (revision.disposition == RecordDisposition.CURRENT) revision.copy(disposition = RecordDisposition.SUPERSEDED)
+            else revision
+        },
+        questionRounds = supersedeCurrentRounds(state.questionRounds),
+    )
+
     public fun revise(
         plan: AuthoringPlan,
         state: AuthoringState,

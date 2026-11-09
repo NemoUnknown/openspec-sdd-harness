@@ -6,10 +6,13 @@ import dev.sdd.harness.agent.generic.GenericExecutionReader
 import dev.sdd.harness.agent.generic.GenericSubmissionService
 import dev.sdd.harness.agent.local.AgentIntegrationService
 import dev.sdd.harness.cli.application.NextWorkflow
+import dev.sdd.harness.cli.application.AuthoringNextWorkflow
 import dev.sdd.harness.cli.application.StatusQuery
 import dev.sdd.harness.cli.application.AuthoringPlanResolver
 import dev.sdd.harness.cli.application.StartWorkflow
 import dev.sdd.harness.cli.application.SubmissionWorkflow
+import dev.sdd.harness.cli.application.AuthoringSubmissionWorkflow
+import dev.sdd.harness.cli.application.DecisionWorkflow
 import dev.sdd.harness.cli.runtime.ChangeLock
 import dev.sdd.harness.cli.runtime.FileRuntimeStore
 import dev.sdd.harness.cli.runtime.FileAuthoringStore
@@ -29,17 +32,23 @@ public fun main(arguments: Array<String>) {
     val store = FileRuntimeStore()
     val changeLock = ChangeLock()
     val integration = AgentIntegrationService.builtIn()
+    val openSpec = ProcessOpenSpecCli()
+    val authoringStore = FileAuthoringStore()
+    val exporter = GenericExecutionExporter()
+    val ids = ExecutionIdSource { ExecutionId("exec-${UUID.randomUUID()}") }
+    val clock = Clock.systemUTC()
     val cli = SddCli(
         NextCommand(
             NextWorkflow(
                 changeSource,
                 revisionSource,
-                GenericExecutionExporter(),
+                exporter,
                 reader,
                 store,
                 changeLock,
-                ExecutionIdSource { ExecutionId("exec-${UUID.randomUUID()}") },
-                Clock.systemUTC(),
+                ids,
+                clock,
+                AuthoringNextWorkflow(openSpec, authoringStore, store, exporter, reader, ids, clock),
             ),
         ),
         SubmitCommand(
@@ -50,12 +59,15 @@ public fun main(arguments: Array<String>) {
                 revisionSource,
                 store,
                 changeLock,
+                AuthoringSubmissionWorkflow(openSpec, authoringStore, store, GenericSubmissionService(clock), changeSource, revisionSource),
             ),
         ),
         StatusCommand(StatusQuery(changeSource, store)),
         InitCommand(integration),
         DoctorCommand(integration),
-        StartCommand(StartWorkflow(ProcessOpenSpecCli(), AuthoringPlanResolver(), FileAuthoringStore(), StartReceiptStore(), changeLock)),
+        StartCommand(StartWorkflow(openSpec, AuthoringPlanResolver(), authoringStore, StartReceiptStore(), changeLock)),
+        ApproveCommand(DecisionWorkflow(openSpec, authoringStore, store, changeLock, clock, revisionSource, changeSource)),
+        RejectCommand(DecisionWorkflow(openSpec, authoringStore, store, changeLock, clock, revisionSource, changeSource)),
     )
     kotlin.system.exitProcess(cli.run(arguments.toList(), Path.of(".").toAbsolutePath().normalize(), System.out, System.err))
 }
