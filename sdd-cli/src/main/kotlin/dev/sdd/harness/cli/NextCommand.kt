@@ -36,7 +36,7 @@ private fun renderNextOutcome(
     format: CliOutputFormat,
     out: PrintStream,
 ): Int = when (format) {
-    CliOutputFormat.HUMAN -> renderNextOutcome(outcome, out)
+    CliOutputFormat.HUMAN -> renderNextOutcome(outcome, out, change)
     CliOutputFormat.JSON -> when (outcome) {
         is NextWorkflowOutcome.Ready -> JsonCliOutput.success(
             "next",
@@ -57,6 +57,21 @@ private fun renderNextOutcome(
             put("checkpointId", outcome.checkpoint.value)
             put("subject", JsonArray(outcome.subject.map { binding -> buildJsonObject {
                 put("path", binding.path); put("hash", binding.hash.value)
+            } }))
+        }, out)
+        is NextWorkflowOutcome.NeedsUserInput -> JsonCliOutput.success("next", buildJsonObject {
+            put("type", "NEEDS_USER_INPUT")
+            put("changeId", change)
+            put("roundId", outcome.round.id.value)
+            put("roundHash", outcome.round.roundHash.value)
+            put("answerSchemaVersion", 1)
+            put("answerCommand", "sdd answer $change --file <answers-file>")
+            put("questions", JsonArray(outcome.round.questions.map { question -> buildJsonObject {
+                put("id", question.id)
+                put("text", question.text)
+                put("rationale", question.rationale)
+                put("options", JsonArray(question.options.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                put("allowsFreeForm", question.allowsFreeForm)
             } }))
         }, out)
         NextWorkflowOutcome.Complete -> JsonCliOutput.success(
@@ -83,7 +98,7 @@ private fun renderNextOutcome(
     }
 }
 
-internal fun renderNextOutcome(outcome: NextWorkflowOutcome, out: PrintStream): Int = when (outcome) {
+internal fun renderNextOutcome(outcome: NextWorkflowOutcome, out: PrintStream, change: String = "<change-id>"): Int = when (outcome) {
     is NextWorkflowOutcome.Ready -> {
         out.println("Execution ${outcome.executionId.value} ready${if (outcome.reused) " (reused)" else ""}")
         out.println("Role: ${outcome.roleId.value}")
@@ -93,6 +108,16 @@ internal fun renderNextOutcome(outcome: NextWorkflowOutcome, out: PrintStream): 
     is NextWorkflowOutcome.ApprovalRequired -> {
         out.println("Approval required: ${outcome.checkpoint.value}")
         outcome.subject.forEach { out.println("${it.path} ${it.hash.value}") }
+        0
+    }
+    is NextWorkflowOutcome.NeedsUserInput -> {
+        out.println("Questions ${outcome.round.id.value} (${outcome.round.roundHash.value}):")
+        outcome.round.questions.forEach { question ->
+            out.println("${question.id}: ${question.text}")
+            out.println("Why: ${question.rationale}")
+            if (question.options.isNotEmpty()) out.println("Options: ${question.options.joinToString(" | ")}")
+        }
+        out.println("Answer: sdd answer $change --file <answers-file>")
         0
     }
     NextWorkflowOutcome.Complete -> {

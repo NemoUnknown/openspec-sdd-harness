@@ -33,6 +33,12 @@ import java.nio.file.Path
 
 internal sealed interface SubmissionOutcome
 
+internal data class QuestionSubmissionOutcome(
+    val executionId: ExecutionId,
+    val resultHash: String,
+    val round: dev.sdd.harness.core.authoring.QuestionRound,
+) : SubmissionOutcome
+
 internal data class AuthoringSubmissionOutcome(
     val executionId: ExecutionId,
     val resultHash: String,

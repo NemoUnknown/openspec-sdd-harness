@@ -33,7 +33,7 @@ internal class AuthoringSubmissionWorkflow(
     private val invalidator = AuthoringInvalidator()
     private val freshness = AuthoringFreshnessStore()
 
-    fun submit(root: Path, record: GenericExecutionRecord, resultFile: Path): SddResult<AuthoringSubmissionOutcome> {
+    fun submit(root: Path, record: GenericExecutionRecord, resultFile: Path): SddResult<SubmissionOutcome> {
         val contract = record.authoring ?: return failure(FailureCode.RUNTIME_DATA_INVALID, "Missing authoring contract")
         val loaded = when (val result = authoringStore.load(root, record.changeId)) {
             is SddResult.Failure -> return result
@@ -42,6 +42,9 @@ internal class AuthoringSubmissionWorkflow(
         val resolved = when (val result = context.resolve(root, record.changeId, loaded.state)) {
             is SddResult.Failure -> return result
             is SddResult.Success -> result.value
+        }
+        if (contract.kind == dev.sdd.harness.agent.AuthoringExecutionKind.QUESTION_REVIEW) {
+            return submitQuestionReview(root, record, resultFile, contract, loaded.state, resolved)
         }
         val artifactId = resolved.plan.mapping.proposal
         if (contract.artifactIds != listOf(artifactId) || contract.graphHash != resolved.plan.schema.graphHash ||
@@ -138,6 +141,70 @@ internal class AuthoringSubmissionWorkflow(
         when (val saved = authoringStore.save(root, updated)) { is SddResult.Failure -> return saved; else -> Unit }
         when (val marked = promotion.markStateRecorded(root, record.executionId)) { is SddResult.Failure -> return marked; else -> Unit }
         return SddResult.Success(AuthoringSubmissionOutcome(record.executionId, receipt.resultHash, promoted.bindings))
+    }
+
+    private fun submitQuestionReview(root: Path, record: GenericExecutionRecord, resultFile: Path,
+                                     contract: dev.sdd.harness.agent.AuthoringExecutionContract,
+                                     state: AuthoringState, resolved: ResolvedAuthoring): SddResult<SubmissionOutcome> {
+        val proposal = state.revisions.lastOrNull { it.artifactId == resolved.plan.mapping.proposal && it.disposition == RecordDisposition.CURRENT }
+            ?: return failure(FailureCode.RUNTIME_CONFLICT, "Approved proposal is missing")
+        val approved = state.decisions.lastOrNull { it.checkpoint == PROPOSAL_APPROVED && it.subject == proposal.files }
+        if (approved?.value != DecisionValue.APPROVED) return failure(FailureCode.APPROVAL_NOT_EXPECTED, "Proposal is not approved")
+        val role = AuthoringRoles.questionReviewer
+        if (record.roleId != role.id || record.roleVersion != role.version || record.outputSchemaId != AuthoringRoles.output.schemaId ||
+            record.outputSchemaHash != authoringHash(AuthoringRoles.SCHEMA.encodeToByteArray()) ||
+            contract.artifactIds != listOf(resolved.plan.mapping.proposal) || contract.graphHash != resolved.plan.schema.graphHash ||
+            contract.instructionHash != ArtifactHash(authoringHash(role.instructions.encodeToByteArray())) || contract.targets.isNotEmpty()) {
+            return failure(FailureCode.RUNTIME_CONFLICT, "Question-review execution contract is stale")
+        }
+        val roundId = QuestionRoundId("questions-${contract.revision.toString().padStart(4, '0')}")
+        val existingRound = state.questionRounds.firstOrNull { it.id == roundId }
+        if (contract.revision != state.questionRounds.size + 1 && existingRound == null) {
+            return failure(FailureCode.RUNTIME_CONFLICT, "Question-review revision is stale")
+        }
+        val workflow = when (val result = runtimeStore.loadState(root, record.changeId)) {
+            is SddResult.Failure -> return result
+            is SddResult.Success -> result.value ?: return failure(FailureCode.RUNTIME_CONFLICT, "Workflow state is missing")
+        }
+        val expectedFingerprint = ExecutionFingerprint(FeatureWorkflow.id, record.workflowVersion, record.roleId,
+            record.roleVersion, record.outputSchemaId, record.outputSchemaHash, record.revision.commitId,
+            record.revision.snapshotHash, record.contextInputs.filterNot { it.path == state.intake.path }.sortedBy { it.path })
+        if (workflow.activeExecutionId != record.executionId || workflow.attempts.none {
+                it.executionId == record.executionId && it.disposition == AttemptDisposition.ACTIVE && it.fingerprint == expectedFingerprint
+            }) return failure(FailureCode.RUNTIME_CONFLICT, "Question-review execution is not active")
+        val revision = when (val result = revisionSource.capture(root)) {
+            is SddResult.Failure -> return result
+            is SddResult.Success -> result.value
+        }
+        val bundle = when (val result = changeSource.load(root, record.changeId)) {
+            is SddResult.Failure -> return result
+            is SddResult.Success -> result.value
+        }
+        val expectedInputs = (listOf(state.intake.path to state.intake.hash) +
+            bundle.artifacts.map { it.path.joinToString("/") to it.hash }).sortedBy { it.first }
+        if (revision.commitId != record.revision.commitId || revision.snapshotHash != record.revision.snapshotHash ||
+            expectedInputs != record.contextInputs.map { it.path to it.hash }.sortedBy { it.first }) {
+            return failure(FailureCode.RUNTIME_CONFLICT, "Question-review inputs changed")
+        }
+        val validator = AuthoringResultValidator(record.executionId, contract, record.directory)
+        val receipt = when (val result = submissions.submit(root, record.executionId, resultFile, validator)) {
+            is SddResult.Failure -> return result
+            is SddResult.Success -> result.value
+        }
+        val parsed = when (val result = validator.decode(Files.readAllBytes(receipt.resultFile))) {
+            is SddResult.Failure -> return result
+            is SddResult.Success -> result.value
+        }
+        val pending = QuestionRound(roundId, ArtifactHash("0".repeat(64)), proposal.files, parsed.questions,
+            emptyList(), emptyList(), null)
+        val round = pending.copy(roundHash = questionRoundHash(pending))
+        if (existingRound != null) {
+            if (existingRound.copy(answers = emptyList()) != round) return failure(FailureCode.RUNTIME_CONFLICT, "Question round differs from recorded result")
+            return SddResult.Success(QuestionSubmissionOutcome(record.executionId, receipt.resultHash, existingRound))
+        }
+        val updated = invalidator.replaceQuestionRound(resolved.plan, state, round)
+        when (val saved = authoringStore.save(root, updated)) { is SddResult.Failure -> return saved; else -> Unit }
+        return SddResult.Success(QuestionSubmissionOutcome(record.executionId, receipt.resultHash, round))
     }
 
     private fun persistMetadata(root: Path, record: GenericExecutionRecord, receipt: SubmissionReceipt): SddResult<Unit> {

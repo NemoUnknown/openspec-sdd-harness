@@ -94,9 +94,55 @@ internal class AuthoringNextWorkflow(
             is AuthoringNext.ReviseCheckpoint -> if (action.checkpoint == PROPOSAL_APPROVED) {
                 ready(root, changeId, workflow, bundle, revision, loaded.state, resolved)
             } else SddResult.Success(NextWorkflowOutcome.NoActionAvailable)
+            AuthoringNext.ExecuteQuestionReview -> readyQuestionReview(root, changeId, workflow, bundle, revision, loaded.state, resolved)
+            is AuthoringNext.NeedsUserInput -> {
+                val round = loaded.state.questionRounds.singleOrNull { it.id == action.roundId && it.disposition == RecordDisposition.CURRENT }
+                    ?: return SddResult.Failure(SddFailure(FailureCode.RUNTIME_DATA_INVALID, "Current question round is missing"))
+                SddResult.Success(NextWorkflowOutcome.NeedsUserInput(round))
+            }
             is AuthoringNext.ApprovalRequired -> SddResult.Success(NextWorkflowOutcome.ApprovalRequired(action.checkpoint, action.subject))
             else -> SddResult.Success(NextWorkflowOutcome.NoActionAvailable)
         }
+    }
+
+    private fun readyQuestionReview(root: Path, changeId: ChangeId, workflow: ChangeWorkflowState, bundle: ChangeBundle,
+                                    revision: RepositoryRevision, state: AuthoringState, resolved: ResolvedAuthoring): SddResult<NextWorkflowOutcome> {
+        val role = AuthoringRoles.questionReviewer
+        val contract = AuthoringExecutionContract(AuthoringExecutionKind.QUESTION_REVIEW, listOf(resolved.plan.mapping.proposal),
+            state.questionRounds.size + 1, resolved.plan.schema.graphHash,
+            ArtifactHash(authoringHash(role.instructions.encodeToByteArray())), emptyList())
+        val fingerprint = ExecutionFingerprint(FeatureWorkflow.id, FeatureWorkflow.VERSION, role.id, role.version,
+            AuthoringRoles.output.schemaId, authoringHash(AuthoringRoles.SCHEMA.encodeToByteArray()),
+            revision.commitId, revision.snapshotHash,
+            bundle.artifacts.map { EvidenceInput(it.path.joinToString("/"), it.hash) }.sortedBy { it.path })
+        val active = workflow.attempts.singleOrNull { it.executionId == workflow.activeExecutionId && it.disposition == AttemptDisposition.ACTIVE && it.fingerprint == fingerprint }
+        if (active != null) {
+            when (val existing = reader.load(root, active.executionId)) {
+                is SddResult.Failure -> if (existing.failure.code != FailureCode.EXECUTION_NOT_FOUND) return existing
+                is SddResult.Success -> if (existing.value.changeId == changeId && existing.value.authoring == contract &&
+                    existing.value.roleId == role.id && existing.value.roleVersion == role.version &&
+                    existing.value.outputSchemaId == fingerprint.outputSchemaId && existing.value.outputSchemaHash == fingerprint.outputSchemaHash &&
+                    existing.value.revision.commitId == revision.commitId && existing.value.revision.snapshotHash == revision.snapshotHash &&
+                    existing.value.contextInputs.filterNot { it.path == state.intake.path } == fingerprint.openSpecInputs &&
+                    !java.nio.file.Files.exists(existing.value.directory.resolve("submission.json"))) {
+                    return SddResult.Success(NextWorkflowOutcome.Ready(active.executionId, true, role.id))
+                }
+            }
+        }
+        val id = ids.next()
+        val resources = listOf(ContextResource(root.resolve(state.intake.path), Path.of(state.intake.path), state.intake.hash, "Feature goal")) +
+            bundle.artifacts.map { ContextResource(bundle.directory.resolve(it.path), it.path, it.hash, "OpenSpec change artifact") }
+        val subject = state.revisions.last { it.artifactId == resolved.plan.mapping.proposal && it.disposition == RecordDisposition.CURRENT }.files
+        val task = TaskDefinition("Review proposal questions", role.instructions + "\nApproved proposal bindings:\n" +
+            subject.joinToString("\n") { "${it.path} ${it.hash.value}" })
+        val execution = ExecutionPackage(id, changeId, FeatureWorkflow.VERSION, role, task, resources,
+            AuthoringRoles.output, role.permissions, revision, clock.instant(), contract)
+        when (val exported = exporter.export(root, execution)) { is SddResult.Failure -> return exported; else -> Unit }
+        when (val saved = runtimeStore.saveState(root, updater.executionStarted(workflow, id, fingerprint))) {
+            is SddResult.Failure -> return saved
+            else -> Unit
+        }
+        return SddResult.Success(NextWorkflowOutcome.Ready(id, false, role.id))
     }
 
     private fun ready(root: Path, changeId: ChangeId, workflow: ChangeWorkflowState, bundle: ChangeBundle, revision: RepositoryRevision,

@@ -13,6 +13,7 @@ public class SddCli(
     private val startCommand: StartCommand,
     private val approveCommand: ApproveCommand,
     private val rejectCommand: RejectCommand,
+    private val answerCommand: AnswerCommand,
 ) {
     public fun run(arguments: List<String>, workingDirectory: Path, out: PrintStream, err: PrintStream, stdin: InputStream = System.`in`): Int {
         val (format, commandArguments) = if (arguments.take(2) == listOf("--format", "json")) {
@@ -37,8 +38,14 @@ public class SddCli(
             arguments.size == 3 && arguments[0] == "approve" -> approveCommand.run(workingDirectory, arguments[1], arguments[2], format, out, err)
             arguments.size == 5 && arguments[0] == "reject" && arguments[3] == "--feedback-file" ->
                 rejectCommand.run(workingDirectory, arguments[1], arguments[2], Path.of(arguments[4]), format, out, err)
+            arguments.size == 4 && arguments[0] == "answer" && arguments[2] == "--file" ->
+                runCatching { Path.of(arguments[3]) }.fold(
+                    onSuccess = { answerCommand.run(workingDirectory, arguments[1], it, format, out, err) },
+                    onFailure = { usage(format, "answer", "Usage: sdd answer <change-id> --file <answers-file>", out, err) },
+                )
             arguments.firstOrNull() == "approve" -> usage(format, "approve", "Usage: sdd approve <change-id> <checkpoint>", out, err)
             arguments.firstOrNull() == "reject" -> usage(format, "reject", "Usage: sdd reject <change-id> <checkpoint> --feedback-file <path>", out, err)
+            arguments.firstOrNull() == "answer" -> usage(format, "answer", "Usage: sdd answer <change-id> --file <answers-file>", out, err)
             format == CliOutputFormat.JSON && arguments.firstOrNull() == "init" -> {
                 usage(format, "init", "Usage: sdd init is not available with --format json", out, err)
             }

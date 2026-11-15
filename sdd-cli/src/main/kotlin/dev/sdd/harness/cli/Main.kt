@@ -13,6 +13,7 @@ import dev.sdd.harness.cli.application.StartWorkflow
 import dev.sdd.harness.cli.application.SubmissionWorkflow
 import dev.sdd.harness.cli.application.AuthoringSubmissionWorkflow
 import dev.sdd.harness.cli.application.DecisionWorkflow
+import dev.sdd.harness.cli.application.AnswerWorkflow
 import dev.sdd.harness.cli.runtime.ChangeLock
 import dev.sdd.harness.cli.runtime.FileRuntimeStore
 import dev.sdd.harness.cli.runtime.FileAuthoringStore
@@ -68,6 +69,7 @@ public fun main(arguments: Array<String>) {
         StartCommand(StartWorkflow(openSpec, AuthoringPlanResolver(), authoringStore, StartReceiptStore(), changeLock)),
         ApproveCommand(DecisionWorkflow(openSpec, authoringStore, store, changeLock, clock, revisionSource, changeSource)),
         RejectCommand(DecisionWorkflow(openSpec, authoringStore, store, changeLock, clock, revisionSource, changeSource)),
+        AnswerCommand(AnswerWorkflow(openSpec, authoringStore, changeSource, revisionSource, changeLock)),
     )
     kotlin.system.exitProcess(cli.run(arguments.toList(), Path.of(".").toAbsolutePath().normalize(), System.out, System.err))
 }

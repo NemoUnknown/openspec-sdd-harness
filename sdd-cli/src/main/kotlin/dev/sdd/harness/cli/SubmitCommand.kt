@@ -3,6 +3,7 @@ package dev.sdd.harness.cli
 import dev.sdd.harness.cli.application.SubmissionWorkflow
 import dev.sdd.harness.cli.application.SubmissionWorkflowOutcome
 import dev.sdd.harness.cli.application.AuthoringSubmissionOutcome
+import dev.sdd.harness.cli.application.QuestionSubmissionOutcome
 import dev.sdd.harness.core.error.FailureCode
 import dev.sdd.harness.core.error.SddFailure
 import dev.sdd.harness.core.error.SddResult
@@ -44,6 +45,7 @@ public class SubmitCommand internal constructor(private val workflow: Submission
                 CliOutputFormat.HUMAN -> when (val value = result.value) {
                     is SubmissionWorkflowOutcome -> renderSubmissionOutcome(value, out)
                     is AuthoringSubmissionOutcome -> { out.println("Published proposal from ${value.executionId.value}"); 0 }
+                    is QuestionSubmissionOutcome -> { out.println("Recorded question round ${value.round.id.value}"); 0 }
                 }
                 CliOutputFormat.JSON -> when (val value = result.value) {
                     is SubmissionWorkflowOutcome -> renderJsonSubmissionOutcome(value, out)
@@ -54,6 +56,13 @@ public class SubmitCommand internal constructor(private val workflow: Submission
                         put("bindings", JsonArray(value.bindings.map { binding -> buildJsonObject {
                             put("path", binding.path); put("hash", binding.hash.value)
                         } }))
+                    }, out)
+                    is QuestionSubmissionOutcome -> JsonCliOutput.success("submit", buildJsonObject {
+                        put("type", "QUESTIONS_RECORDED")
+                        put("executionId", value.executionId.value)
+                        put("resultHash", value.resultHash)
+                        put("roundId", value.round.id.value)
+                        put("roundHash", value.round.roundHash.value)
                     }, out)
                 }
             }

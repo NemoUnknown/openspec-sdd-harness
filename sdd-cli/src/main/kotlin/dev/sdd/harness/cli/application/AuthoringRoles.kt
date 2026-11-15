@@ -14,5 +14,12 @@ internal object AuthoringRoles {
         ContextPolicyId("proposal-authoring"), "authoring-result-v1",
         RolePermissions(true, emptyList(), true, false, ShellMode.SAFE_READ_ONLY, listOf("candidate/**")),
     )
+    val questionReviewer = RoleDefinition(
+        RoleId("question-reviewer"), "1", "Review the approved proposal for unanswered decisions",
+        "Inspect the approved proposal and project context. Return a structured question round when a decision is needed, " +
+            "or COMPLETED with an empty questions list when no decision is needed. Do not write candidate or repository files.",
+        ContextPolicyId("question-review"), "authoring-result-v1",
+        RolePermissions(true, emptyList(), true, false, ShellMode.SAFE_READ_ONLY, emptyList()),
+    )
     val output = OutputContract("authoring-result-v1", SCHEMA)
 }

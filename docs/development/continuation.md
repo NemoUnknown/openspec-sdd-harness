@@ -71,7 +71,7 @@ Runtime content is ignored by Git. State files use a JSON envelope with `formatV
 
 ## Workflow and gate rules
 
-The built-in workflow is `feature` version `1`, with stage `project-exploration`, action `ExecuteRole(project-explorer)`, and gate `project-context-valid`. `next` reuses an active execution only when its workflow, role, schema, repository, and complete sorted OpenSpec fingerprint still match; changed inputs supersede it and preserve attempt history.
+The legacy built-in workflow is `feature` version `1`, with stage `project-exploration`, action `ExecuteRole(project-explorer)`, and gate `project-context-valid`. Started authoring changes additionally follow the proposal and question-review paths described below. `next` reuses an active execution only when its workflow, role, schema, repository, and complete sorted OpenSpec fingerprint still match; changed inputs supersede it and preserve attempt history.
 
 A submission is structurally accepted before gate evaluation. Only status `COMPLETED`, matching workflow and output schema, a fresh repository snapshot, an unchanged OpenSpec path/hash set, and an empty `userIntentGaps` list can satisfy the gate. Any valid non-`COMPLETED` status or freshness mismatch persists an artifact and a blocked evaluation but creates no positive evidence and does not complete the action.
 
@@ -88,6 +88,12 @@ While holding the per-change lock, submission recovery proceeds in this order:
 5. Atomically replace the per-change state snapshot last.
 
 An identical retry resumes at the first missing durable record, preserves the receipt's original `acceptedAt`, and does not duplicate immutable records. Different content for an existing immutable ID is rejected. The command prints success only after the final state write succeeds.
+
+## Current authoring boundary (Tasks 9–10)
+
+For a started change, `next` dispatches project exploration, proposal authoring, then `question-reviewer` after the proposal is approved. The reviewer can confirm an empty question list with `COMPLETED`, or return 1–32 typed questions with `NEEDS_USER_INPUT`. The latter persists a question round and makes `next` return its ID, SHA-256 hash, ordered questions, answer schema version, and file-based command. `answer <change-id> --file <answers-file>` accepts exactly one answer for every current question. The answer file uses `{ "formatVersion": 1, "roundId": "…", "roundHash": "…", "answers": [{ "questionId": "…", "value": "…" }] }`; it must be at most 64 KiB. Put it outside the repository or under ignored `.sdd/runtime/` so it does not change the tracked source snapshot while answering. An identical answer retry is safe; changed answers, stale hashes, source drift, and incomplete or invalid sets are rejected. The typed question set, rather than prose in a model summary, controls the pause.
+
+The core decider next selects the ready planning artifact in ID order, currently `design` before `specs`. The Task 10 plan's illustrative assertion names `specs-author` first, which conflicts with this implemented core ordering. Task 11 owns dispatch and submission of planning artifacts and follow-up questions from an artifact execution; Task 10 verifies answer storage and the core's `ResumeAfterQuestions` transition for a seeded follow-up round. This boundary does not yet execute that resumed role through the CLI.
 
 ## Acceptance evidence map
 
