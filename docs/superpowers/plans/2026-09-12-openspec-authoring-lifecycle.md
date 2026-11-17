@@ -1083,7 +1083,7 @@ fun `question submission stops next until exact answers are recorded`() {
 
     assertEquals("NEEDS_USER_INPUT", fixture.nextJson().outcomeType())
     assertEquals(0, fixture.answerJson("cache-scope" to "All public GET endpoints").exitCode)
-    assertEquals("specs-author", fixture.nextReadyRole())
+    assertEquals("openspec-artifact-author", fixture.nextReadyRole())
 }
 ```
 

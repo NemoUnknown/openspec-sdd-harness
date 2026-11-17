@@ -71,7 +71,15 @@ public class AuthoringDecider {
         val questionOutcome = questionOutcome(state, proposalSubject)
         if (questionOutcome != null) return questionOutcome
 
-        val planningArtifactIds = plan.planningApprovalArtifacts.sortedBy { it.value }
+        val planningArtifactIds = plan.planningApprovalArtifacts.sortedWith(
+            compareBy<AuthoringArtifactId> { id ->
+                when (id) {
+                    in plan.mapping.requirements -> 0
+                    in plan.mapping.design -> 1
+                    else -> 2
+                }
+            }.thenBy { it.value },
+        )
         val missingPlanningArtifactIds = planningArtifactIds.filterNot(currentRevisions::containsKey)
         if (missingPlanningArtifactIds.isNotEmpty()) {
             val readyArtifact = nextReadyArtifact(plan, missingPlanningArtifactIds, currentRevisions)
@@ -90,7 +98,7 @@ public class AuthoringDecider {
         when (latestDecision(state, PLANNING_APPROVED, planningSubject)?.value) {
             DecisionValue.REJECTED -> return AuthoringNext.ReviseCheckpoint(
                 checkpoint = PLANNING_APPROVED,
-                artifactIds = planningArtifactIds,
+                artifactIds = planningArtifactIds.sortedBy { it.value },
             )
 
             DecisionValue.APPROVED -> Unit
@@ -176,7 +184,6 @@ public class AuthoringDecider {
     ): AuthoringArtifactId? {
         val nodes = plan.artifacts.associateBy(AuthoringArtifactNode::id)
         return candidates
-            .sortedBy { it.value }
             .firstOrNull { candidate ->
                 nodes[candidate]?.requires?.all(currentRevisions::containsKey) == true
             }

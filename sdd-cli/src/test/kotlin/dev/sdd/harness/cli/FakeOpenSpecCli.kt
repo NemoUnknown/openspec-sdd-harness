@@ -20,6 +20,7 @@ internal class FakeOpenSpecCli : OpenSpecCli {
     var returnedRoot: ((Path, ChangeId) -> Path)? = null
     var instructionSuffix: String = ""
     var validationValid: Boolean = true
+    var customGraph: Map<String, Set<String>>? = null
 
     override fun capabilities(root: Path): SddResult<OpenSpecCapabilities> =
         if (!available) failure(FailureCode.OPENSPEC_CLI_NOT_FOUND)
@@ -53,11 +54,24 @@ internal class FakeOpenSpecCli : OpenSpecCli {
         val changeRoot = root.resolve("openspec/changes/${changeId.value}")
         if (!Files.exists(changeRoot)) return failure(FailureCode.CHANGE_NOT_FOUND)
         val schema = Files.readString(changeRoot.resolve(".openspec.yaml")).substringAfter("schema: ").trim()
+        customGraph?.let { graph ->
+            return SddResult.Success(OpenSpecChangeStatus(changeId, schema, graph.map { (name, requirements) ->
+                val state = when {
+                    Files.exists(changeRoot.resolve("$name.md")) -> OpenSpecArtifactState.COMPLETE
+                    requirements.all { Files.exists(changeRoot.resolve("$it.md")) } -> OpenSpecArtifactState.READY
+                    else -> OpenSpecArtifactState.BLOCKED
+                }
+                OpenSpecArtifactStatus(id(name), state, requirements.map(::id).toSet())
+            }))
+        }
+        val proposalDone = Files.exists(changeRoot.resolve("proposal.md"))
+        val specsDone = Files.exists(changeRoot.resolve("specs.md"))
+        val designDone = Files.exists(changeRoot.resolve("design.md"))
         return SddResult.Success(OpenSpecChangeStatus(changeId, schema, listOf(
-            OpenSpecArtifactStatus(id("proposal"), OpenSpecArtifactState.READY, emptySet()),
-            OpenSpecArtifactStatus(id("specs"), OpenSpecArtifactState.BLOCKED, setOf(id("proposal"))),
-            OpenSpecArtifactStatus(id("design"), OpenSpecArtifactState.BLOCKED, setOf(id("proposal"))),
-            OpenSpecArtifactStatus(id("tasks"), OpenSpecArtifactState.BLOCKED, setOf(id("specs"), id("design"))),
+            OpenSpecArtifactStatus(id("proposal"), if (proposalDone) OpenSpecArtifactState.COMPLETE else OpenSpecArtifactState.READY, emptySet()),
+            OpenSpecArtifactStatus(id("specs"), if (specsDone) OpenSpecArtifactState.COMPLETE else if (proposalDone) OpenSpecArtifactState.READY else OpenSpecArtifactState.BLOCKED, setOf(id("proposal"))),
+            OpenSpecArtifactStatus(id("design"), if (designDone) OpenSpecArtifactState.COMPLETE else if (proposalDone) OpenSpecArtifactState.READY else OpenSpecArtifactState.BLOCKED, setOf(id("proposal"))),
+            OpenSpecArtifactStatus(id("tasks"), if (Files.exists(changeRoot.resolve("tasks.md"))) OpenSpecArtifactState.COMPLETE else if (specsDone && designDone) OpenSpecArtifactState.READY else OpenSpecArtifactState.BLOCKED, setOf(id("specs"), id("design"))),
         )))
     }
 

@@ -52,9 +52,9 @@ internal class DecisionWorkflow(
             val gateSatisfied = workflow?.decisionState?.satisfiedGates?.contains(FeatureWorkflow.gateId) == true
             val next = decider.decide(resolved.plan, loaded.state, gateSatisfied)
             val expected = next as? AuthoringNext.ApprovalRequired
-            if (checkpoint == PROPOSAL_APPROVED) {
-                val current = loaded.state.revisions.lastOrNull { it.artifactId == resolved.plan.mapping.proposal && it.disposition == RecordDisposition.CURRENT }
-                val executionId = current?.executionId
+            if (checkpoint in setOf(PROPOSAL_APPROVED, PLANNING_APPROVED, TASKS_APPROVED)) {
+                val proposal = loaded.state.revisions.lastOrNull { it.artifactId == resolved.plan.mapping.proposal && it.disposition == RecordDisposition.CURRENT }
+                val executionId = proposal?.executionId
                     ?: return@withLock failure(FailureCode.APPROVAL_NOT_EXPECTED, "No published proposal is current")
                 val baseline = when (val result = freshness.load(root, changeId)) {
                     is SddResult.Failure -> return@withLock result
@@ -72,8 +72,8 @@ internal class DecisionWorkflow(
             }
             if (expected == null || expected.checkpoint != checkpoint) {
                 val prior = loaded.state.decisions.lastOrNull { it.checkpoint == checkpoint && it.value == value }
-                val current = loaded.state.revisions.lastOrNull { it.artifactId == resolved.plan.mapping.proposal && it.disposition == RecordDisposition.CURRENT }
-                if (prior != null && prior.feedback == feedback && checkpoint == PROPOSAL_APPROVED && prior.subject == current?.files && bindingsFresh(root, prior.subject)) {
+                val currentSubject = currentSubject(resolved.plan, loaded.state, checkpoint)
+                if (prior != null && prior.feedback == feedback && prior.subject == currentSubject && bindingsFresh(root, prior.subject)) {
                     return@withLock SddResult.Success(prior)
                 }
                 if (prior != null) return@withLock failure(FailureCode.APPROVAL_STALE, "Decision no longer matches the current checkpoint")
@@ -94,6 +94,19 @@ internal class DecisionWorkflow(
         val path = root.resolve(binding.path).normalize()
         path.startsWith(root.normalize()) && Files.isRegularFile(path, NOFOLLOW_LINKS) &&
             !Files.isSymbolicLink(path) && runCatching { authoringHash(Files.readAllBytes(path)) == binding.hash.value }.getOrDefault(false)
+    }
+
+    private fun currentSubject(plan: AuthoringPlan, state: AuthoringState, checkpoint: ApprovalId): List<ContentBinding>? {
+        val current = state.revisions.filter { it.disposition == RecordDisposition.CURRENT }
+            .associateBy { it.artifactId }
+        val ids = when (checkpoint) {
+            PROPOSAL_APPROVED -> listOf(plan.mapping.proposal)
+            PLANNING_APPROVED -> plan.planningApprovalArtifacts.sortedBy { it.value }
+            TASKS_APPROVED -> plan.planningApprovalArtifacts.sortedBy { it.value } + plan.mapping.tasks
+            else -> return null
+        }
+        if (ids.any { it !in current }) return null
+        return ids.flatMap { current.getValue(it).files }.sortedWith(compareBy(ContentBinding::path, { it.hash.value }))
     }
 
     private fun failure(code: FailureCode, message: String): SddResult.Failure = SddResult.Failure(SddFailure(code, message))

@@ -44,7 +44,7 @@ public class SubmitCommand internal constructor(private val workflow: Submission
             is SddResult.Success -> when (format) {
                 CliOutputFormat.HUMAN -> when (val value = result.value) {
                     is SubmissionWorkflowOutcome -> renderSubmissionOutcome(value, out)
-                    is AuthoringSubmissionOutcome -> { out.println("Published proposal from ${value.executionId.value}"); 0 }
+                    is AuthoringSubmissionOutcome -> { out.println("Published ${value.artifactId.value} from ${value.executionId.value}"); 0 }
                     is QuestionSubmissionOutcome -> { out.println("Recorded question round ${value.round.id.value}"); 0 }
                 }
                 CliOutputFormat.JSON -> when (val value = result.value) {
@@ -52,6 +52,7 @@ public class SubmitCommand internal constructor(private val workflow: Submission
                     is AuthoringSubmissionOutcome -> JsonCliOutput.success("submit", buildJsonObject {
                         put("type", "PUBLISHED")
                         put("executionId", value.executionId.value)
+                        put("artifactId", value.artifactId.value)
                         put("resultHash", value.resultHash)
                         put("bindings", JsonArray(value.bindings.map { binding -> buildJsonObject {
                             put("path", binding.path); put("hash", binding.hash.value)

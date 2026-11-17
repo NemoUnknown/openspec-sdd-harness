@@ -10,7 +10,7 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.security.MessageDigest
 
-internal data class ResolvedAuthoring(val plan: AuthoringPlan, val instructions: Map<AuthoringArtifactId, OpenSpecInstructions>) {
+internal data class ResolvedAuthoring(val plan: AuthoringPlan, val instructions: Map<AuthoringArtifactId, OpenSpecInstructions>, val status: OpenSpecChangeStatus) {
     fun instructionHash(id: AuthoringArtifactId): ArtifactHash = ArtifactHash(authoringHash(buildString {
         val value = instructions.getValue(id)
         append(value.instruction).append('\n').append(value.template).append('\n')
@@ -43,7 +43,7 @@ internal class AuthoringContext(private val openSpec: OpenSpecCli, private val r
             is SddResult.Success -> result.value
         }
         if (plan.schema.graphHash != state.graphHash || plan.semanticMappingHash() != state.mappingHash) return failure(FailureCode.STALE_CONFIGURATION)
-        return SddResult.Success(ResolvedAuthoring(plan, instructions))
+        return SddResult.Success(ResolvedAuthoring(plan, instructions, status))
     }
 
     private fun failure(code: FailureCode): SddResult.Failure = SddResult.Failure(SddFailure(code, "Authoring configuration changed or is invalid"))

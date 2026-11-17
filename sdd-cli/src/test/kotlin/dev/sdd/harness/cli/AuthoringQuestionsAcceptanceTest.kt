@@ -46,7 +46,7 @@ class AuthoringQuestionsAcceptanceTest {
         Files.writeString(answers, """{"formatVersion":1,"roundId":"$roundId","roundHash":"$roundHash","answers":[{"questionId":"cache-scope","value":"Public GET"}]}""")
         val accepted = fixture.run("answer", "add-cache", "--file", answers.toString())
         assertEquals(0, accepted.exitCode, accepted.error + accepted.output)
-        assertEquals("design", nextArtifact(fixture).artifactId.value)
+        assertEquals("specs", nextArtifact(fixture).artifactId.value)
     }
 
     @Test
@@ -56,7 +56,7 @@ class AuthoringQuestionsAcceptanceTest {
         val result = questionResult(fixture, id, "[]", "COMPLETED")
         Files.writeString(result, Files.readString(result).replace("Review complete", "Which endpoints should be cached?"))
         assertEquals(0, fixture.run("submit", id, fixture.root.relativize(result).toString()).exitCode)
-        assertEquals("design", nextArtifact(fixture).artifactId.value)
+        assertEquals("specs", nextArtifact(fixture).artifactId.value)
     }
 
     @Test
@@ -70,7 +70,7 @@ class AuthoringQuestionsAcceptanceTest {
         val answer = answerFile(answerJson(fixture.outcomeString(pending, "roundId"), fixture.outcomeString(pending, "roundHash"),
             """[{"questionId":"rationale","value":"Reduce repeated reads"}]"""))
         assertEquals(0, fixture.run("answer", "add-cache", "--file", answer.toString()).exitCode)
-        assertEquals("design", nextArtifact(fixture).artifactId.value)
+        assertEquals("specs", nextArtifact(fixture).artifactId.value)
     }
 
     @Test
@@ -102,7 +102,7 @@ class AuthoringQuestionsAcceptanceTest {
         assertEquals(0, fixture.run("answer", "add-cache", "--file", accepted.toString()).exitCode)
         val changed = answerFile(answerJson(id, hash, """[{"questionId":"cache-scope","value":"All GET"}]"""))
         assertEquals(1, fixture.run("answer", "add-cache", "--file", changed.toString()).exitCode)
-        assertEquals("design", nextArtifact(fixture).artifactId.value)
+        assertEquals("specs", nextArtifact(fixture).artifactId.value)
     }
 
     @Test

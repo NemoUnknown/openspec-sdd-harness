@@ -21,5 +21,20 @@ internal object AuthoringRoles {
         ContextPolicyId("question-review"), "authoring-result-v1",
         RolePermissions(true, emptyList(), true, false, ShellMode.SAFE_READ_ONLY, emptyList()),
     )
+    val artifactAuthor = RoleDefinition(
+        RoleId("openspec-artifact-author"), "1", "Draft one OpenSpec planning artifact",
+        "Follow the supplied OpenSpec instructions for the declared artifact. Write only its declared targets below candidate/ " +
+            "and return the structured result envelope. Do not edit repository files or approvals directly.",
+        ContextPolicyId("openspec-artifact-authoring"), "authoring-result-v1",
+        RolePermissions(true, emptyList(), true, false, ShellMode.SAFE_READ_ONLY, listOf("candidate/**")),
+    )
+    val planningReviser = RoleDefinition(
+        RoleId("openspec-planning-reviser"), "1", "Revise the rejected planning bundle",
+        "Use the planning approval subject and rejection feedback to revise only the declared planning targets. " +
+            "Write changed bytes below candidate/ and return all declared artifact IDs in the structured result. " +
+            "Do not edit repository files or approvals directly.",
+        ContextPolicyId("openspec-planning-revision"), "authoring-result-v1",
+        RolePermissions(true, emptyList(), true, false, ShellMode.SAFE_READ_ONLY, listOf("candidate/**")),
+    )
     val output = OutputContract("authoring-result-v1", SCHEMA)
 }

@@ -43,6 +43,7 @@ internal data class AuthoringSubmissionOutcome(
     val executionId: ExecutionId,
     val resultHash: String,
     val bindings: List<dev.sdd.harness.core.authoring.ContentBinding>,
+    val artifactId: dev.sdd.harness.core.id.AuthoringArtifactId,
 ) : SubmissionOutcome
 
 internal data class SubmissionWorkflowOutcome(
