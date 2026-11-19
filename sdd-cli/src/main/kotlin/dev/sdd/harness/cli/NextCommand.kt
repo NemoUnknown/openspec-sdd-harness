@@ -74,6 +74,16 @@ private fun renderNextOutcome(
                 put("allowsFreeForm", question.allowsFreeForm)
             } }))
         }, out)
+        is NextWorkflowOutcome.ReadyForDelivery -> JsonCliOutput.success("next", buildJsonObject {
+            put("type", "READY_FOR_DELIVERY")
+            put("changeId", change)
+            put("checkpoints", JsonArray(outcome.decisions.map { decision -> buildJsonObject {
+                put("checkpointId", decision.checkpoint.value)
+                put("subject", JsonArray(decision.subject.map { binding -> buildJsonObject {
+                    put("path", binding.path); put("hash", binding.hash.value)
+                } }))
+            } }))
+        }, out)
         NextWorkflowOutcome.Complete -> JsonCliOutput.success(
             "next",
             buildJsonObject {
@@ -118,6 +128,14 @@ internal fun renderNextOutcome(outcome: NextWorkflowOutcome, out: PrintStream, c
             if (question.options.isNotEmpty()) out.println("Options: ${question.options.joinToString(" | ")}")
         }
         out.println("Answer: sdd answer $change --file <answers-file>")
+        0
+    }
+    is NextWorkflowOutcome.ReadyForDelivery -> {
+        out.println("Ready for delivery: $change")
+        outcome.decisions.forEach { decision ->
+            out.println("${decision.checkpoint.value}:")
+            decision.subject.forEach { out.println("${it.path} ${it.hash.value}") }
+        }
         0
     }
     NextWorkflowOutcome.Complete -> {

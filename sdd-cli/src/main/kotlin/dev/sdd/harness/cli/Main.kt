@@ -63,7 +63,7 @@ public fun main(arguments: Array<String>) {
                 AuthoringSubmissionWorkflow(openSpec, authoringStore, store, GenericSubmissionService(clock), changeSource, revisionSource),
             ),
         ),
-        StatusCommand(StatusQuery(changeSource, store)),
+        StatusCommand(StatusQuery(changeSource, store, authoringStore = authoringStore, openSpec = openSpec, revisionSource = revisionSource)),
         InitCommand(integration),
         DoctorCommand(integration),
         StartCommand(StartWorkflow(openSpec, AuthoringPlanResolver(), authoringStore, StartReceiptStore(), changeLock)),

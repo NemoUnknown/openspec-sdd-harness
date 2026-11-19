@@ -60,7 +60,15 @@ private fun renderJsonStatus(status: ChangeStatus, out: PrintStream): Int = Json
         put("activeExecutionId", status.activeExecutionId?.value)
         put("lastExecutionId", status.lastExecutionId?.value)
         put("gate", status.gateEvaluation?.toJson() ?: JsonNull)
-        put("next", status.nextAction.toJson())
+        put("next", status.deliveryDecisions?.let { decisions -> buildJsonObject {
+            put("type", "READY_FOR_DELIVERY")
+            put("checkpoints", JsonArray(decisions.map { decision -> buildJsonObject {
+                put("checkpointId", decision.checkpoint.value)
+                put("subject", JsonArray(decision.subject.map { binding -> buildJsonObject {
+                    put("path", binding.path); put("hash", binding.hash.value)
+                } }))
+            } }))
+        } } ?: status.nextAction.toJson())
     },
     out,
 )
@@ -113,7 +121,11 @@ internal fun renderStatus(status: ChangeStatus, out: PrintStream): Int {
             }",
         )
     }
-    out.println("Next: ${renderNextAction(status.nextAction)}")
+    out.println("Next: ${if (status.deliveryDecisions != null) "ready for delivery" else renderNextAction(status.nextAction)}")
+    status.deliveryDecisions?.forEach { decision ->
+        out.println("${decision.checkpoint.value}:")
+        decision.subject.forEach { out.println("${it.path} ${it.hash.value}") }
+    }
     return 0
 }
 

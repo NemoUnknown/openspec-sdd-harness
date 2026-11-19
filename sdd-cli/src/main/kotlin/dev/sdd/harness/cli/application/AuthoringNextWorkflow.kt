@@ -93,6 +93,7 @@ internal class AuthoringNextWorkflow(
             is AuthoringNext.ReviseCheckpoint -> when (action.checkpoint) {
                 PROPOSAL_APPROVED -> ready(root, changeId, workflow, bundle, revision, loaded.state, resolved, resolved.plan.mapping.proposal)
                 PLANNING_APPROVED -> readyPlanningRevision(root, changeId, workflow, bundle, revision, loaded.state, resolved, action.artifactIds)
+                TASKS_APPROVED -> ready(root, changeId, workflow, bundle, revision, loaded.state, resolved, resolved.plan.mapping.tasks)
                 else -> SddResult.Success(NextWorkflowOutcome.NoActionAvailable)
             }
             AuthoringNext.ExecuteQuestionReview -> readyQuestionReview(root, changeId, workflow, bundle, revision, loaded.state, resolved)
@@ -107,9 +108,16 @@ internal class AuthoringNextWorkflow(
                 readyPlanningRevision(root, changeId, workflow, bundle, revision, loaded.state, resolved, action.artifactIds)
             }
             is AuthoringNext.ApprovalRequired -> SddResult.Success(NextWorkflowOutcome.ApprovalRequired(action.checkpoint, action.subject))
+            AuthoringNext.ReadyForDelivery -> delivery(loaded.state, resolved.plan)
             else -> SddResult.Success(NextWorkflowOutcome.NoActionAvailable)
         }
     }
+
+    private fun delivery(state: AuthoringState, plan: AuthoringPlan): SddResult<NextWorkflowOutcome> =
+        when (val result = currentDeliveryDecisions(state, plan)) {
+            is SddResult.Failure -> result
+            is SddResult.Success -> SddResult.Success(NextWorkflowOutcome.ReadyForDelivery(result.value))
+        }
 
     private fun readyQuestionReview(root: Path, changeId: ChangeId, workflow: ChangeWorkflowState, bundle: ChangeBundle,
                                     revision: RepositoryRevision, state: AuthoringState, resolved: ResolvedAuthoring): SddResult<NextWorkflowOutcome> {
@@ -210,17 +218,18 @@ internal class AuthoringNextWorkflow(
     private fun ready(root: Path, changeId: ChangeId, workflow: ChangeWorkflowState, bundle: ChangeBundle, revision: RepositoryRevision,
                       state: AuthoringState, resolved: ResolvedAuthoring, artifactId: AuthoringArtifactId): SddResult<NextWorkflowOutcome> {
         val isProposal = artifactId == resolved.plan.mapping.proposal
-        if (!isProposal && artifactId !in resolved.plan.planningApprovalArtifacts) {
+        val isTasks = artifactId == resolved.plan.mapping.tasks
+        if (!isProposal && !isTasks && artifactId !in resolved.plan.planningApprovalArtifacts) {
             return SddResult.Success(NextWorkflowOutcome.NoActionAvailable)
         }
         val revisionNumber = (state.revisions.filter { it.artifactId == artifactId }.maxOfOrNull { it.revision } ?: 0) + 1
         val openSpecState = resolved.status.artifacts.singleOrNull { it.id == artifactId }?.state
-        if (openSpecState != OpenSpecArtifactState.READY && !(isProposal && revisionNumber > 1 && openSpecState == OpenSpecArtifactState.COMPLETE)) {
+        if (openSpecState != OpenSpecArtifactState.READY && !((isProposal || isTasks) && revisionNumber > 1 && openSpecState == OpenSpecArtifactState.COMPLETE)) {
             return SddResult.Failure(SddFailure(FailureCode.STALE_CONFIGURATION, "OpenSpec artifact is not ready"))
         }
-        val role = if (isProposal) AuthoringRoles.proposal else AuthoringRoles.artifactAuthor
+        val role = when { isProposal -> AuthoringRoles.proposal; isTasks -> AuthoringRoles.tasksAuthor; else -> AuthoringRoles.artifactAuthor }
         val instruction = resolved.instructions.getValue(artifactId)
-        val kind = if (isProposal && revisionNumber > 1) AuthoringExecutionKind.CHECKPOINT_REVISION else AuthoringExecutionKind.ARTIFACT
+        val kind = if ((isProposal || isTasks) && revisionNumber > 1) AuthoringExecutionKind.CHECKPOINT_REVISION else AuthoringExecutionKind.ARTIFACT
         val contract = AuthoringExecutionContract(kind, listOf(artifactId), revisionNumber,
             resolved.plan.schema.graphHash, resolved.instructionHash(artifactId), resolved.plan.artifacts.single { it.id == artifactId }.targets)
         val fingerprint = ExecutionFingerprint(FeatureWorkflow.id, FeatureWorkflow.VERSION, role.id,
@@ -244,10 +253,21 @@ internal class AuthoringNextWorkflow(
         val id = ids.next()
         val resources = listOf(ContextResource(root.resolve(state.intake.path), Path.of(state.intake.path), state.intake.hash, "Feature goal")) +
             bundle.artifacts.map { ContextResource(bundle.directory.resolve(it.path), it.path, it.hash, "OpenSpec change artifact") }
-        val feedback = if (isProposal) state.decisions.lastOrNull { it.checkpoint == PROPOSAL_APPROVED && it.value == DecisionValue.REJECTED }?.feedback else null
+        val feedback = when {
+            isProposal -> state.decisions.lastOrNull { it.checkpoint == PROPOSAL_APPROVED && it.value == DecisionValue.REJECTED }?.feedback
+            isTasks -> state.decisions.lastOrNull { it.checkpoint == TASKS_APPROVED && it.value == DecisionValue.REJECTED }?.feedback
+            else -> null
+        }
         val taskInstructions = buildString {
             append(instruction.instruction).append('\n').append(instruction.template)
-            if (feedback != null) append("\n\nProposal rejection feedback:\n").append(feedback)
+            if (isTasks) {
+                val planning = resolved.plan.planningApprovalArtifacts.sortedBy { it.value }.flatMap { planningId ->
+                    state.revisions.lastOrNull { it.artifactId == planningId && it.disposition == RecordDisposition.CURRENT }?.files.orEmpty()
+                }
+                append("\n\nApproved planning bindings:\n")
+                planning.sortedBy { it.path }.forEach { append(it.path).append(' ').append(it.hash.value).append('\n') }
+            }
+            if (feedback != null) append("\n\n${if (isProposal) "Proposal" else "Tasks"} rejection feedback:\n").append(feedback)
             append(questionAnswers(state, listOf(artifactId), revisionNumber))
         }
         val execution = ExecutionPackage(id, changeId, FeatureWorkflow.VERSION, role,
@@ -270,4 +290,23 @@ internal class AuthoringNextWorkflow(
             "${it.questionId}: ${it.value}"
         }
     }
+}
+
+internal fun currentDeliveryDecisions(state: AuthoringState, plan: AuthoringPlan): SddResult<List<ApprovalDecision>> {
+    val current = state.revisions.filter { it.disposition == RecordDisposition.CURRENT }.associateBy { it.artifactId }
+    val proposal = current[plan.mapping.proposal]?.files
+        ?: return SddResult.Failure(SddFailure(FailureCode.RUNTIME_DATA_INVALID, "Delivery proposal is missing"))
+    val planning = plan.planningApprovalArtifacts.sortedBy { it.value }.flatMap { artifact ->
+        current[artifact]?.files ?: return SddResult.Failure(SddFailure(FailureCode.RUNTIME_DATA_INVALID, "Delivery planning artifact is missing"))
+    }
+    val tasks = current[plan.mapping.tasks]?.files
+        ?: return SddResult.Failure(SddFailure(FailureCode.RUNTIME_DATA_INVALID, "Delivery tasks are missing"))
+    fun sorted(bindings: List<ContentBinding>) = bindings.sortedWith(compareBy(ContentBinding::path, { it.hash.value }))
+    val subjects = listOf(PROPOSAL_APPROVED to sorted(proposal), PLANNING_APPROVED to sorted(planning),
+        TASKS_APPROVED to sorted(planning + tasks))
+    val decisions = subjects.map { (checkpoint, subject) ->
+        state.decisions.lastOrNull { it.checkpoint == checkpoint && it.subject == subject && it.value == DecisionValue.APPROVED }
+            ?: return SddResult.Failure(SddFailure(FailureCode.RUNTIME_DATA_INVALID, "Delivery checkpoint is missing"))
+    }
+    return SddResult.Success(decisions)
 }

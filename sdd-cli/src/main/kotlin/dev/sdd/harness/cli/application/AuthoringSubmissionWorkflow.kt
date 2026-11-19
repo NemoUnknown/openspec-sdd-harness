@@ -57,8 +57,9 @@ internal class AuthoringSubmissionWorkflow(
         val artifactId = contract.artifactIds.singleOrNull()
             ?: return failure(FailureCode.RUNTIME_CONFLICT, "Authoring execution must name one artifact")
         val isProposal = artifactId == resolved.plan.mapping.proposal
-        if (!isProposal && artifactId !in resolved.plan.planningApprovalArtifacts) return failure(FailureCode.RUNTIME_CONFLICT, "Artifact is outside planning")
-        val role = if (isProposal) AuthoringRoles.proposal else AuthoringRoles.artifactAuthor
+        val isTasks = artifactId == resolved.plan.mapping.tasks
+        if (!isProposal && !isTasks && artifactId !in resolved.plan.planningApprovalArtifacts) return failure(FailureCode.RUNTIME_CONFLICT, "Artifact is outside authoring")
+        val role = when { isProposal -> AuthoringRoles.proposal; isTasks -> AuthoringRoles.tasksAuthor; else -> AuthoringRoles.artifactAuthor }
         if (contract.graphHash != resolved.plan.schema.graphHash ||
             contract.instructionHash != resolved.instructionHash(artifactId) || contract.targets != resolved.plan.artifacts.single { it.id == artifactId }.targets ||
             record.roleId != role.id || record.roleVersion != role.version ||
@@ -68,7 +69,8 @@ internal class AuthoringSubmissionWorkflow(
         val nextRevision = (loaded.state.revisions.filter { it.artifactId == artifactId }.maxOfOrNull { it.revision } ?: 0) + 1
         val alreadyRecorded = loaded.state.revisions.firstOrNull { it.artifactId == artifactId && it.executionId == record.executionId }
         if (contract.revision != nextRevision && alreadyRecorded == null) return failure(FailureCode.RUNTIME_CONFLICT, "Authoring revision is stale")
-        if (!isProposal && alreadyRecorded == null && resolved.status.artifacts.singleOrNull { it.id == artifactId }?.state != OpenSpecArtifactState.READY) {
+        if (!isProposal && alreadyRecorded == null && resolved.status.artifacts.singleOrNull { it.id == artifactId }?.state != OpenSpecArtifactState.READY &&
+            !(isTasks && nextRevision > 1 && resolved.status.artifacts.singleOrNull { it.id == artifactId }?.state == OpenSpecArtifactState.COMPLETE)) {
             return failure(FailureCode.STALE_CONFIGURATION, "OpenSpec artifact is not ready")
         }
         val promotionReceipt = when (val result = FilePromotionStore().load(root, record.executionId)) {

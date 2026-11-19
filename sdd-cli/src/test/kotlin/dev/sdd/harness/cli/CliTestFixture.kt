@@ -94,7 +94,7 @@ internal class CliTestFixture private constructor(
                 AuthoringSubmissionWorkflow(openSpec, authoringStore, store, GenericSubmissionService(clock), changeSource, revisionSource),
             ),
         ),
-        StatusCommand(StatusQuery(changeSource, store)),
+        StatusCommand(StatusQuery(changeSource, store, authoringStore = authoringStore, openSpec = openSpec, revisionSource = revisionSource)),
         InitCommand(agentIntegrationOperations(detectedAgentVersionOutput)),
         DoctorCommand(agentIntegrationOperations(detectedAgentVersionOutput)),
         StartCommand(StartWorkflow(openSpec, AuthoringPlanResolver(), authoringStore, StartReceiptStore(), changeLock)),

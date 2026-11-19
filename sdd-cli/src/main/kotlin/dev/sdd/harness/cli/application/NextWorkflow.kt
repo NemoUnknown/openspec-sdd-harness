@@ -33,6 +33,7 @@ internal sealed interface NextWorkflowOutcome {
     data class Ready(val executionId: ExecutionId, val reused: Boolean, val roleId: RoleId = FeatureWorkflow.roleId) : NextWorkflowOutcome
     data class ApprovalRequired(val checkpoint: dev.sdd.harness.core.id.ApprovalId, val subject: List<dev.sdd.harness.core.authoring.ContentBinding>) : NextWorkflowOutcome
     data class NeedsUserInput(val round: dev.sdd.harness.core.authoring.QuestionRound) : NextWorkflowOutcome
+    data class ReadyForDelivery(val decisions: List<dev.sdd.harness.core.authoring.ApprovalDecision>) : NextWorkflowOutcome
     data object Complete : NextWorkflowOutcome
     data class Blocked(val gateIds: Set<GateId>) : NextWorkflowOutcome
     data object NoActionAvailable : NextWorkflowOutcome
