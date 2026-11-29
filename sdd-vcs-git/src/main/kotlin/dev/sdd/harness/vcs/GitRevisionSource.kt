@@ -94,7 +94,9 @@ public class ProcessGitRevisionSource : RevisionSource {
 
     private fun execute(root: Path, arguments: List<String>): CommandResult {
         return try {
-            val process = ProcessBuilder(listOf("git", "-C", root.toString()) + arguments).start()
+            val builder = ProcessBuilder(listOf("git", "-C", root.toString()) + arguments)
+            builder.environment()["GIT_OPTIONAL_LOCKS"] = "0"
+            val process = builder.start()
             val stdout = process.inputStream.readAllBytes().toString(StandardCharsets.UTF_8)
             val stderr = process.errorStream.readAllBytes().toString(StandardCharsets.UTF_8)
             val exitCode = process.waitFor()

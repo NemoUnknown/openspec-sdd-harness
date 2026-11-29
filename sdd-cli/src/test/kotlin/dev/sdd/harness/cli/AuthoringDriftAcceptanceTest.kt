@@ -9,6 +9,8 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 class AuthoringDriftAcceptanceTest {
     @Test
@@ -17,6 +19,9 @@ class AuthoringDriftAcceptanceTest {
         val runtime = fixture.root.resolve(".sdd/runtime")
         Files.walk(runtime).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists) }
         val resumed = AuthoringCliTestFixture(fixture.project, fixture.openSpec)
+        val status = resumed.jsonResponse(resumed.run("--format", "json", "status", "add-cache"))
+        assertEquals("READY", status.getValue("outcome").jsonObject.getValue("next").jsonObject.getValue("type").jsonPrimitive.content)
+        assertEquals("project-explorer", status.getValue("outcome").jsonObject.getValue("next").jsonObject.getValue("roleId").jsonPrimitive.content)
         val exploration = resumed.nextJson("add-cache")
         assertEquals("project-explorer", resumed.outcomeString(exploration, "roleId"))
         val id = resumed.outcomeString(exploration, "executionId")

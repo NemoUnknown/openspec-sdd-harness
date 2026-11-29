@@ -6,7 +6,11 @@ import dev.sdd.harness.cli.application.NextWorkflowOutcome
 import dev.sdd.harness.core.error.FailureCode
 import dev.sdd.harness.core.error.SddFailure
 import dev.sdd.harness.core.error.SddResult
+import dev.sdd.harness.core.authoring.ContentBinding
+import dev.sdd.harness.core.authoring.QuestionRound
+import dev.sdd.harness.core.id.ApprovalId
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.PrintStream
@@ -51,29 +55,8 @@ private fun renderNextOutcome(
             },
             out,
         )
-        is NextWorkflowOutcome.ApprovalRequired -> JsonCliOutput.success("next", buildJsonObject {
-            put("type", "APPROVAL_REQUIRED")
-            put("changeId", change)
-            put("checkpointId", outcome.checkpoint.value)
-            put("subject", JsonArray(outcome.subject.map { binding -> buildJsonObject {
-                put("path", binding.path); put("hash", binding.hash.value)
-            } }))
-        }, out)
-        is NextWorkflowOutcome.NeedsUserInput -> JsonCliOutput.success("next", buildJsonObject {
-            put("type", "NEEDS_USER_INPUT")
-            put("changeId", change)
-            put("roundId", outcome.round.id.value)
-            put("roundHash", outcome.round.roundHash.value)
-            put("answerSchemaVersion", 1)
-            put("answerCommand", "sdd answer $change --file <answers-file>")
-            put("questions", JsonArray(outcome.round.questions.map { question -> buildJsonObject {
-                put("id", question.id)
-                put("text", question.text)
-                put("rationale", question.rationale)
-                put("options", JsonArray(question.options.map { kotlinx.serialization.json.JsonPrimitive(it) }))
-                put("allowsFreeForm", question.allowsFreeForm)
-            } }))
-        }, out)
+        is NextWorkflowOutcome.ApprovalRequired -> JsonCliOutput.success("next", approvalJson(change, outcome.checkpoint, outcome.subject), out)
+        is NextWorkflowOutcome.NeedsUserInput -> JsonCliOutput.success("next", questionsJson(change, outcome.round), out)
         is NextWorkflowOutcome.ReadyForDelivery -> JsonCliOutput.success("next", buildJsonObject {
             put("type", "READY_FOR_DELIVERY")
             put("changeId", change)
@@ -108,6 +91,34 @@ private fun renderNextOutcome(
     }
 }
 
+internal fun approvalJson(change: String, checkpoint: ApprovalId, subject: List<ContentBinding>): JsonObject = buildJsonObject {
+    put("type", "APPROVAL_REQUIRED")
+    put("changeId", change)
+    put("checkpointId", checkpoint.value)
+    put("bindings", JsonArray(subject.map { binding -> buildJsonObject {
+        put("path", binding.path.removePrefix("openspec/changes/$change/"))
+        put("hash", binding.hash.value)
+    } }))
+    put("approveCommand", "sdd approve $change ${checkpoint.value}")
+    put("rejectCommand", "sdd reject $change ${checkpoint.value} --feedback-file feedback.md")
+}
+
+internal fun questionsJson(change: String, round: QuestionRound): JsonObject = buildJsonObject {
+    put("type", "NEEDS_USER_INPUT")
+    put("changeId", change)
+    put("roundId", round.id.value)
+    put("roundHash", round.roundHash.value)
+    put("answerSchemaVersion", 1)
+    put("answerCommand", "sdd answer $change --file <answers-file>")
+    put("questions", JsonArray(round.questions.map { question -> buildJsonObject {
+        put("id", question.id)
+        put("text", question.text)
+        put("rationale", question.rationale)
+        put("options", JsonArray(question.options.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        put("allowsFreeForm", question.allowsFreeForm)
+    } }))
+}
+
 internal fun renderNextOutcome(outcome: NextWorkflowOutcome, out: PrintStream, change: String = "<change-id>"): Int = when (outcome) {
     is NextWorkflowOutcome.Ready -> {
         out.println("Execution ${outcome.executionId.value} ready${if (outcome.reused) " (reused)" else ""}")
@@ -117,7 +128,9 @@ internal fun renderNextOutcome(outcome: NextWorkflowOutcome, out: PrintStream, c
     }
     is NextWorkflowOutcome.ApprovalRequired -> {
         out.println("Approval required: ${outcome.checkpoint.value}")
-        outcome.subject.forEach { out.println("${it.path} ${it.hash.value}") }
+        outcome.subject.forEach { out.println("${it.path.removePrefix("openspec/changes/$change/")} ${it.hash.value}") }
+        out.println("Approve: sdd approve $change ${outcome.checkpoint.value}")
+        out.println("Reject: sdd reject $change ${outcome.checkpoint.value} --feedback-file feedback.md")
         0
     }
     is NextWorkflowOutcome.NeedsUserInput -> {

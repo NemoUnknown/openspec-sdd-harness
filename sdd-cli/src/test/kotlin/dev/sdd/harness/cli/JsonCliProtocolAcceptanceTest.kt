@@ -2,6 +2,9 @@ package dev.sdd.harness.cli
 
 import dev.sdd.harness.agent.RoleResultStatus
 import dev.sdd.harness.agent.local.SddFeatureContract
+import dev.sdd.harness.cli.runtime.FileAuthoringStore
+import dev.sdd.harness.core.error.SddResult
+import dev.sdd.harness.core.id.ChangeId
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
@@ -18,6 +21,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 class JsonCliProtocolAcceptanceTest {
     @Test
@@ -117,7 +122,7 @@ class JsonCliProtocolAcceptanceTest {
         assertEquals(
             jsonObject(
                 """
-                {"formatVersion":1,"command":"doctor","ok":true,"outcome":{"type":"DOCTOR","integrationFormatVersion":1,"generatorVersion":"1","harnessCommandStatus":"MISSING_FROM_PATH","providers":[{"id":"claude-code","configured":true,"detectionStatus":"AVAILABLE","version":"1.2.3"},{"id":"qwen-code","configured":true,"detectionStatus":"AVAILABLE","version":"1.2.3"}],"drift":[],"correctiveCommand":"sdd init --check"}}
+                {"formatVersion":1,"command":"doctor","ok":true,"outcome":{"type":"DOCTOR","integrationFormatVersion":1,"generatorVersion":"1","harnessCommandStatus":"MISSING_FROM_PATH","providers":[{"id":"claude-code","configured":true,"detectionStatus":"AVAILABLE","version":"1.2.3"},{"id":"qwen-code","configured":true,"detectionStatus":"AVAILABLE","version":"1.2.3"}],"openspec":{"status":"AVAILABLE","capabilities":["instructions-json","new-change-json","schemas-json","status-json","validate-json"]},"drift":[],"correctiveCommand":"sdd init --check"}}
                 """,
             ),
             response,
@@ -298,6 +303,136 @@ class JsonCliProtocolAcceptanceTest {
         assertTrue(contract.contains("- An unsupported response format version."), contract)
     }
 
+    @Test
+    fun `JSON proposal approval names exact bindings and user commands`() {
+        val fixture = approvedProposalFixture()
+        val store = FileAuthoringStore()
+        val changeId = ChangeId("add-cache")
+        val state = (store.load(fixture.root, changeId) as SddResult.Success).value!!.state
+        assertEquals(SddResult.Success(Unit), store.save(fixture.root, state.copy(decisions = emptyList())))
+
+        val approval = fixture.run("--format", "json", "next", "add-cache").jsonResponse()
+
+        assertEquals(jsonObject("""
+            {"formatVersion":1,"command":"next","ok":true,"outcome":{"type":"APPROVAL_REQUIRED","changeId":"add-cache","checkpointId":"proposal-approved","bindings":[{"path":"proposal.md","hash":"a931792dd51c8f5e5f370fcdc988b78afd037679ffff8285a1e5b880dfd93c26"}],"approveCommand":"sdd approve add-cache proposal-approved","rejectCommand":"sdd reject add-cache proposal-approved --feedback-file feedback.md"}}
+        """), approval)
+    }
+
+    @Test
+    fun `JSON status projects current authoring approval without mutation`() {
+        val fixture = approvedProposalFixture()
+        val store = FileAuthoringStore()
+        val changeId = ChangeId("add-cache")
+        val state = (store.load(fixture.root, changeId) as SddResult.Success).value!!.state
+        assertEquals(SddResult.Success(Unit), store.save(fixture.root, state.copy(decisions = emptyList())))
+        val before = snapshotRepository(fixture.root)
+
+        val response = fixture.run("--format", "json", "status", "add-cache").jsonResponse()
+
+        val next = response.getValue("outcome").jsonObject.getValue("next").jsonObject
+        assertEquals("APPROVAL_REQUIRED", next.getValue("type").toString().trim('"'))
+        assertEquals("proposal-approved", next.getValue("checkpointId").toString().trim('"'))
+        assertSnapshotUnchanged(before, snapshotRepository(fixture.root))
+    }
+
+    @Test
+    fun `JSON status does not present approval after unrelated source drift`() {
+        val fixture = approvedProposalFixture()
+        val store = FileAuthoringStore()
+        val changeId = ChangeId("add-cache")
+        val state = (store.load(fixture.root, changeId) as SddResult.Success).value!!.state
+        assertEquals(SddResult.Success(Unit), store.save(fixture.root, state.copy(decisions = emptyList())))
+        Files.writeString(fixture.root.resolve("tracked.txt"), "Changed after proposal\n")
+        val before = snapshotRepository(fixture.root)
+
+        val result = fixture.run("--format", "json", "status", "add-cache")
+
+        assertEquals(1, result.exitCode, result.output)
+        val failure = Json.parseToJsonElement(result.output).jsonObject.getValue("failure").jsonObject
+        assertEquals("APPROVAL_STALE", failure.getValue("code").jsonPrimitive.content)
+        assertSnapshotUnchanged(before, snapshotRepository(fixture.root))
+    }
+
+    @Test
+    fun `JSON doctor reports missing OpenSpec capabilities without probing changes`() {
+        val fixture = startFixture()
+        fixture.openSpec.available = false
+        val before = snapshotRepository(fixture.root)
+
+        val response = fixture.run("--format", "json", "doctor").jsonResponse()
+
+        assertEquals(jsonObject("""{"status":"MISSING","capabilities":[]}"""),
+            response.getValue("outcome").jsonObject.getValue("openspec"))
+        assertEquals(0, fixture.openSpec.createCalls)
+        assertEquals(before, snapshotRepository(fixture.root))
+    }
+
+    @Test
+    fun `JSON start and approval decisions have stable envelopes`() {
+        val fresh = startFixture()
+        val started = fresh.runWithInput("Need cache\n", "--format", "json", "start", "add-cache", "--goal-stdin").jsonResponse()
+        assertEquals(jsonObject("""{"formatVersion":1,"command":"start","ok":true,"outcome":{"type":"STARTED","changeId":"add-cache","schemaName":"spec-driven","recovered":false}}"""), started)
+
+        val approved = approvedProposalFixture()
+        val approvedResponse = approved.run("--format", "json", "approve", "add-cache", "proposal-approved").jsonResponse()
+        assertEquals(jsonObject("""{"formatVersion":1,"command":"approve","ok":true,"outcome":{"type":"APPROVED","changeId":"add-cache","checkpointId":"proposal-approved"}}"""), approvedResponse)
+
+        val rejected = approvedProposalFixture()
+        val store = FileAuthoringStore()
+        val changeId = ChangeId("add-cache")
+        val state = (store.load(rejected.root, changeId) as SddResult.Success).value!!.state
+        assertEquals(SddResult.Success(Unit), store.save(rejected.root, state.copy(decisions = emptyList())))
+        val feedback = Files.createTempFile("sdd-protocol-feedback-", ".md")
+        Files.writeString(feedback, "Clarify the cache scope\n")
+        val rejectedResponse = rejected.run("--format", "json", "reject", "add-cache", "proposal-approved", "--feedback-file", feedback.toString()).jsonResponse()
+        assertEquals(jsonObject("""{"formatVersion":1,"command":"reject","ok":true,"outcome":{"type":"REJECTED","changeId":"add-cache","checkpointId":"proposal-approved"}}"""), rejectedResponse)
+    }
+
+    @Test
+    fun `JSON question pause answer and status agree on round identity`() {
+        val fixture = approvedProposalFixture()
+        val review = fixture.nextJson("add-cache")
+        val id = fixture.outcomeString(review, "executionId")
+        val result = fixture.root.resolve(".sdd/runtime/executions/$id/submitted.json")
+        Files.writeString(result, """{"formatVersion":1,"executionId":"$id","status":"NEEDS_USER_INPUT","artifactIds":["proposal"],"operations":[],"questions":[{"id":"scope","text":"Which reads?","rationale":"Scope matters","options":["Public","All"],"allowsFreeForm":false}],"summary":"Question"}""")
+        assertEquals(0, fixture.run("submit", id, fixture.root.relativize(result).toString()).exitCode)
+        val pending = fixture.run("--format", "json", "next", "add-cache").jsonResponse()
+        val outcome = pending.getValue("outcome").jsonObject
+        val hash = outcome.getValue("roundHash").jsonPrimitive.content
+        assertEquals(jsonObject("""{"formatVersion":1,"command":"next","ok":true,"outcome":{"type":"NEEDS_USER_INPUT","changeId":"add-cache","roundId":"questions-0001","roundHash":"$hash","answerSchemaVersion":1,"answerCommand":"sdd answer add-cache --file <answers-file>","questions":[{"id":"scope","text":"Which reads?","rationale":"Scope matters","options":["Public","All"],"allowsFreeForm":false}]}}"""), pending)
+        val status = fixture.run("--format", "json", "status", "add-cache").jsonResponse()
+        assertEquals(outcome, status.getValue("outcome").jsonObject.getValue("next"))
+        val answers = Files.createTempFile("sdd-protocol-answers-", ".json")
+        Files.writeString(answers, """{"formatVersion":1,"roundId":"questions-0001","roundHash":"$hash","answers":[{"questionId":"scope","value":"Public"}]}""")
+        val recorded = fixture.run("--format", "json", "answer", "add-cache", "--file", answers.toString()).jsonResponse()
+        assertEquals(jsonObject("""{"formatVersion":1,"command":"answer","ok":true,"outcome":{"type":"ANSWERS_RECORDED","changeId":"add-cache","roundId":"questions-0001","roundHash":"$hash"}}"""), recorded)
+    }
+
+    @Test
+    fun `JSON delivery has exact approved bindings and no implementation action`() {
+        val fixture = approvedPlanningFixture()
+        val ready = fixture.nextJson("add-cache")
+        val id = fixture.outcomeString(ready, "executionId")
+        val directory = fixture.root.resolve(".sdd/runtime/executions/$id")
+        Files.createDirectories(directory.resolve("candidate"))
+        Files.writeString(directory.resolve("candidate/tasks.md"), "Tasks\n")
+        val result = directory.resolve("submitted.json")
+        Files.writeString(result, """{"formatVersion":1,"executionId":"$id","status":"COMPLETED","artifactIds":["tasks"],"operations":[{"type":"WRITE","path":"tasks.md","candidate":"candidate/tasks.md"}],"questions":[],"summary":"Tasks"}""")
+        assertEquals(0, fixture.run("submit", id, fixture.root.relativize(result).toString()).exitCode)
+        assertEquals(0, fixture.run("approve", "add-cache", "tasks-approved").exitCode)
+        val change = fixture.root.resolve("openspec/changes/add-cache")
+        fun binding(name: String): String = """{"path":"openspec/changes/add-cache/$name.md","hash":"${sha256(Files.readAllBytes(change.resolve("$name.md")))}"}"""
+        val proposal = binding("proposal")
+        val design = binding("design")
+        val specs = binding("specs")
+        val tasks = binding("tasks")
+
+        val response = fixture.run("--format", "json", "next", "add-cache").jsonResponse()
+
+        assertEquals(jsonObject("""{"formatVersion":1,"command":"next","ok":true,"outcome":{"type":"READY_FOR_DELIVERY","changeId":"add-cache","checkpoints":[{"checkpointId":"proposal-approved","subject":[$proposal]},{"checkpointId":"planning-approved","subject":[$design,$specs]},{"checkpointId":"tasks-approved","subject":[$design,$specs,$tasks]}]}}"""), response)
+        assertFalse(response.toString().contains("implementationCommand"))
+    }
+
     private fun CliRun.jsonResponse(expectedExitCode: Int = 0): JsonObject {
         assertEquals(expectedExitCode, exitCode)
         assertEquals("", error)
@@ -312,6 +447,13 @@ class JsonCliProtocolAcceptanceTest {
 
     private fun jsonObject(source: String): JsonObject =
         Json.parseToJsonElement(source.trim()) as JsonObject
+
+    private fun assertSnapshotUnchanged(before: List<RepositoryEntry>, after: List<RepositoryEntry>) {
+        val left = before.associateBy { it.relativePath }
+        val right = after.associateBy { it.relativePath }
+        val changed = (left.keys + right.keys).filter { left[it] != right[it] }.sorted()
+        assertEquals(emptyList(), changed, "Changed paths")
+    }
 
     private fun writeResult(
         fixture: CliTestFixture,

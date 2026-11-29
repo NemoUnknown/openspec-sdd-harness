@@ -17,6 +17,21 @@ import java.security.MessageDigest
 
 class ProcessGitRevisionSourceTest {
     @Test
+    fun `capture does not refresh the Git index on a read only status query`() {
+        val fixture = FixtureProject.gitRepository()
+        fixture.root.resolve("tracked.txt").writeText("changed after commit\n")
+        val index = fixture.root.resolve(".git/index")
+        val bytes = Files.readAllBytes(index)
+        val modified = Files.getLastModifiedTime(index)
+
+        val revision = success(ProcessGitRevisionSource().capture(fixture.root))
+
+        assertEquals(listOf("tracked.txt"), revision.changedPaths)
+        assertTrue(bytes.contentEquals(Files.readAllBytes(index)))
+        assertEquals(modified, Files.getLastModifiedTime(index))
+    }
+
+    @Test
     fun `captures commit and changed paths from a real repository`() {
         val fixture = FixtureProject.gitRepository()
         fixture.root.resolve("tracked.txt").writeText("changed\n")

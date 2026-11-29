@@ -7,6 +7,7 @@ import dev.sdd.harness.core.error.SddFailure
 import dev.sdd.harness.core.error.SddResult
 import dev.sdd.harness.core.id.ChangeId
 import dev.sdd.harness.core.id.RuntimeIdentifierPolicy
+import dev.sdd.harness.core.authoring.AuthoringNext
 import dev.sdd.harness.core.workflow.ActionDefinition
 import dev.sdd.harness.core.workflow.NextAction
 import java.io.PrintStream
@@ -14,6 +15,7 @@ import java.nio.file.Path
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -77,10 +79,26 @@ private fun renderJsonStatus(status: ChangeStatus, out: PrintStream): Int = Json
                     put("path", binding.path); put("hash", binding.hash.value)
                 } }))
             } }))
-        } } ?: status.nextAction.toJson())
+        } } ?: status.authoringNext?.let { status.authoringNextJson(it) } ?: status.nextAction.toJson())
     },
     out,
 )
+
+private fun ChangeStatus.authoringNextJson(action: AuthoringNext): JsonObject = when (action) {
+    is AuthoringNext.ApprovalRequired -> approvalJson(changeId.value, action.checkpoint, action.subject)
+    is AuthoringNext.NeedsUserInput -> questionsJson(changeId.value, requireNotNull(questionRound))
+    is AuthoringNext.ExecuteArtifact, AuthoringNext.ExecuteQuestionReview,
+    is AuthoringNext.ReviseCheckpoint, is AuthoringNext.ResumeAfterQuestions -> buildJsonObject {
+        put("type", "READY")
+        put("roleId", requireNotNull(authoringRoleId).value)
+    }
+    AuthoringNext.ProjectExplorationRequired -> buildJsonObject { put("type", "READY"); put("roleId", "project-explorer") }
+    is AuthoringNext.Blocked -> buildJsonObject {
+        put("type", "BLOCKED")
+        put("reasons", JsonArray(action.reasons.map(::JsonPrimitive)))
+    }
+    AuthoringNext.ReadyForDelivery -> buildJsonObject { put("type", "READY_FOR_DELIVERY") }
+}
 
 private fun dev.sdd.harness.core.gate.GateEvaluation.toJson() = buildJsonObject {
     put("id", gateId.value)
@@ -130,7 +148,14 @@ internal fun renderStatus(status: ChangeStatus, out: PrintStream): Int {
             }",
         )
     }
-    out.println("Next: ${if (status.externalEdits.isNotEmpty()) "external OpenSpec edits require reconciliation with next" else if (status.deliveryDecisions != null) "ready for delivery" else renderNextAction(status.nextAction)}")
+    out.println("Next: ${if (status.externalEdits.isNotEmpty()) "external OpenSpec edits require reconciliation with next" else if (status.deliveryDecisions != null) "ready for delivery" else status.authoringNext?.let { action ->
+        when (action) {
+            is AuthoringNext.ApprovalRequired -> "approval required: ${action.checkpoint.value}"
+            is AuthoringNext.NeedsUserInput -> "answers required: ${action.roundId.value}"
+            is AuthoringNext.Blocked -> "blocked: ${action.reasons.joinToString()}"
+            else -> status.authoringRoleId?.value ?: "ready"
+        }
+    } ?: renderNextAction(status.nextAction)}")
     status.deliveryDecisions?.forEach { decision ->
         out.println("${decision.checkpoint.value}:")
         decision.subject.forEach { out.println("${it.path} ${it.hash.value}") }

@@ -65,7 +65,7 @@ public fun main(arguments: Array<String>) {
         ),
         StatusCommand(StatusQuery(changeSource, store, authoringStore = authoringStore, openSpec = openSpec, revisionSource = revisionSource)),
         InitCommand(integration),
-        DoctorCommand(integration),
+        DoctorCommand(integration, openSpec),
         StartCommand(StartWorkflow(openSpec, AuthoringPlanResolver(), authoringStore, StartReceiptStore(), changeLock)),
         ApproveCommand(DecisionWorkflow(openSpec, authoringStore, store, changeLock, clock, revisionSource, changeSource)),
         RejectCommand(DecisionWorkflow(openSpec, authoringStore, store, changeLock, clock, revisionSource, changeSource)),

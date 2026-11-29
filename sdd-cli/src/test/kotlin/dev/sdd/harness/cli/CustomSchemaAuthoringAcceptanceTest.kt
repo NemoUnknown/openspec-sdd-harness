@@ -49,7 +49,7 @@ class CustomSchemaAuthoringAcceptanceTest {
         completePlanningArtifact(fixture, "architecture", "## Design\n\nCache.\n")
         val approval = fixture.nextJson("add-cache")
         assertEquals("planning-approved", fixture.outcomeString(approval, "checkpointId"))
-        val paths = approval.getValue("outcome").jsonObject.getValue("subject").jsonArray.map { it.jsonObject.getValue("path").jsonPrimitive.content }
-        assertEquals(listOf("architecture.md", "behavior-contract.md", "risk-assessment.md").map { "openspec/changes/add-cache/$it" }, paths)
+        val paths = approval.getValue("outcome").jsonObject.getValue("bindings").jsonArray.map { it.jsonObject.getValue("path").jsonPrimitive.content }
+        assertEquals(listOf("architecture.md", "behavior-contract.md", "risk-assessment.md"), paths)
     }
 }

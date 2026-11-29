@@ -126,10 +126,10 @@ class PlanningBundleAcceptanceTest {
         val approval = fixture.nextJson("add-cache")
         assertEquals("APPROVAL_REQUIRED", fixture.outcomeType(approval))
         assertEquals("planning-approved", fixture.outcomeString(approval, "checkpointId"))
-        val paths = approval.getValue("outcome").jsonObject.getValue("subject").jsonArray.map {
+        val paths = approval.getValue("outcome").jsonObject.getValue("bindings").jsonArray.map {
             it.jsonObject.getValue("path").jsonPrimitive.content
         }
-        assertEquals(listOf("openspec/changes/add-cache/design.md", "openspec/changes/add-cache/specs.md"), paths)
+        assertEquals(listOf("design.md", "specs.md"), paths)
         assertEquals(0, fixture.run("approve", "add-cache", "planning-approved").exitCode)
     }
 

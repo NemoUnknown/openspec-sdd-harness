@@ -19,10 +19,10 @@ class TasksAuthoringAcceptanceTest {
         val approval = fixture.nextJson("add-cache")
         assertEquals("APPROVAL_REQUIRED", fixture.outcomeType(approval))
         assertEquals("tasks-approved", fixture.outcomeString(approval, "checkpointId"))
-        val subject = approval.getValue("outcome").jsonObject.getValue("subject").jsonArray.map {
+        val subject = approval.getValue("outcome").jsonObject.getValue("bindings").jsonArray.map {
             it.jsonObject.getValue("path").jsonPrimitive.content
         }
-        assertEquals(listOf("design.md", "specs.md", "tasks.md").map { "openspec/changes/add-cache/$it" }, subject)
+        assertEquals(listOf("design.md", "specs.md", "tasks.md"), subject)
         assertEquals(0, fixture.run("approve", "add-cache", "tasks-approved").exitCode)
         assertEquals(0, fixture.run("approve", "add-cache", "tasks-approved").exitCode)
 

@@ -40,8 +40,8 @@ class ProposalAuthoringAcceptanceTest {
         val approval = fixture.nextJson("add-cache")
         assertEquals("APPROVAL_REQUIRED", fixture.outcomeType(approval))
         assertEquals("proposal-approved", fixture.outcomeString(approval, "checkpointId"))
-        val subject = approval.getValue("outcome").jsonObject.getValue("subject").jsonArray
-        assertEquals(listOf("openspec/changes/add-cache/proposal.md"), subject.map { it.jsonObject.getValue("path").jsonPrimitive.content })
+        val subject = approval.getValue("outcome").jsonObject.getValue("bindings").jsonArray
+        assertEquals(listOf("proposal.md"), subject.map { it.jsonObject.getValue("path").jsonPrimitive.content })
         assertEquals("## Why\n\nNeed cache.\n", Files.readString(fixture.root.resolve("openspec/changes/add-cache/proposal.md")))
         assertTrue(Files.exists(fixture.root.resolve(".sdd/runtime/artifacts/proposal-$executionId.json")))
         assertTrue(Files.exists(fixture.root.resolve(".sdd/runtime/evidence/proposal-valid-$executionId.json")))

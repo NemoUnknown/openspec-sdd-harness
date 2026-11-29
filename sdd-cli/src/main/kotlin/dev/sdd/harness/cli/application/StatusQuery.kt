@@ -4,9 +4,13 @@ import dev.sdd.harness.cli.runtime.FileRuntimeStore
 import dev.sdd.harness.cli.runtime.FileAuthoringStore
 import dev.sdd.harness.core.authoring.ApprovalDecision
 import dev.sdd.harness.core.authoring.ArtifactRevision
+import dev.sdd.harness.core.authoring.QuestionRound
 import dev.sdd.harness.core.authoring.AuthoringDecider
 import dev.sdd.harness.core.authoring.AuthoringNext
 import dev.sdd.harness.core.authoring.RecordDisposition
+import dev.sdd.harness.core.authoring.PROPOSAL_APPROVED
+import dev.sdd.harness.core.authoring.PLANNING_APPROVED
+import dev.sdd.harness.core.authoring.TASKS_APPROVED
 import dev.sdd.harness.core.error.FailureCode
 import dev.sdd.harness.core.error.SddFailure
 import dev.sdd.harness.core.error.SddResult
@@ -14,6 +18,7 @@ import dev.sdd.harness.core.gate.GateEvaluation
 import dev.sdd.harness.core.id.ChangeId
 import dev.sdd.harness.core.id.ExecutionId
 import dev.sdd.harness.core.id.RuntimeIdentifierPolicy
+import dev.sdd.harness.core.id.RoleId
 import dev.sdd.harness.core.id.StageId
 import dev.sdd.harness.core.id.WorkflowId
 import dev.sdd.harness.core.workflow.ChangeWorkflowState
@@ -35,6 +40,9 @@ internal data class ChangeStatus(
     val nextAction: NextAction,
     val deliveryDecisions: List<ApprovalDecision>? = null,
     val externalEdits: List<ArtifactRevision> = emptyList(),
+    val authoringNext: AuthoringNext? = null,
+    val questionRound: QuestionRound? = null,
+    val authoringRoleId: RoleId? = null,
 )
 
 internal class StatusQuery(
@@ -79,36 +87,72 @@ internal class StatusQuery(
                 is SddResult.Failure -> return resolved
                 is SddResult.Success -> resolved.value.plan
             }
-            when (val inspected = AuthoringDriftReconciler(openSpec).inspect(root, plan, authoring)) {
+            val gateSatisfied = state.decisionState.satisfiedGates.contains(FeatureWorkflow.gateId)
+            if (!gateSatisfied) return SddResult.Success(state.toStatus(next))
+            val currentProposal = authoring.revisions.lastOrNull {
+                it.artifactId == plan.mapping.proposal && it.disposition == RecordDisposition.CURRENT
+            }
+            val baseline = if (currentProposal != null) when (val loaded = AuthoringFreshnessStore().load(root, changeId)) {
+                is SddResult.Failure -> return loaded
+                is SddResult.Success -> loaded.value ?: return failure(FailureCode.APPROVAL_STALE, "Authoring freshness is unavailable")
+            } else null
+            val revision = if (baseline != null) when (val captured = revisionSource?.capture(root)) {
+                is SddResult.Failure -> return captured
+                is SddResult.Success -> captured.value
+                null -> return failure(FailureCode.RUNTIME_DATA_INVALID, "Authoring revision source is unavailable")
+            } else null
+            val fresh = baseline == null || baseline.matches(currentProposal?.executionId ?: baseline.executionId, revision!!, bundle)
+            val driftChecker = AuthoringDriftReconciler(openSpec)
+            when (val inspected = driftChecker.inspect(root, plan, authoring)) {
                 is SddResult.Failure -> return inspected
                 is SddResult.Success -> when (val drift = inspected.value) {
                     DriftInspection.Clean -> Unit
                     is DriftInspection.Invalid -> return SddResult.Failure(drift.failure)
-                    is DriftInspection.ValidExternalRevisions -> return SddResult.Success(state.toStatus(next, externalEdits = drift.revisions))
+                    is DriftInspection.ValidExternalRevisions -> {
+                        val eligible = try { baseline != null && revision != null &&
+                            baseline.onlyChangeInputsDiffer(root, changeId, revision, bundle) &&
+                            driftChecker.coversInputChanges(baseline, bundle, authoring, drift.revisions) }
+                            catch (_: Exception) { false }
+                        if (!eligible) return failure(FailureCode.APPROVAL_STALE, "Repository or OpenSpec inputs changed")
+                        return SddResult.Success(state.toStatus(next, externalEdits = drift.revisions))
+                    }
                 }
             }
-            val gateSatisfied = state.decisionState.satisfiedGates.contains(FeatureWorkflow.gateId)
-            if (AuthoringDecider().decide(plan, authoring, gateSatisfied) == AuthoringNext.ReadyForDelivery) {
-                val proposalExecution = authoring.revisions.lastOrNull {
-                    it.artifactId == plan.mapping.proposal && it.disposition == RecordDisposition.CURRENT
-                }?.executionId ?: return failure(FailureCode.APPROVAL_STALE, "Delivery proposal has no current execution")
-                val baseline = when (val loaded = AuthoringFreshnessStore().load(root, changeId)) {
-                    is SddResult.Failure -> return loaded
-                    is SddResult.Success -> loaded.value ?: return failure(FailureCode.APPROVAL_STALE, "Delivery freshness is unavailable")
-                }
-                val revision = when (val captured = revisionSource?.capture(root)) {
-                    is SddResult.Failure -> return captured
-                    is SddResult.Success -> captured.value
-                    null -> return failure(FailureCode.RUNTIME_DATA_INVALID, "Delivery revision source is unavailable")
-                }
-                if (!baseline.matches(proposalExecution, revision, bundle)) {
-                    return failure(FailureCode.APPROVAL_STALE, "Delivery source inputs changed")
-                }
+            if (!fresh) return failure(FailureCode.APPROVAL_STALE, "Repository or OpenSpec inputs changed")
+            val authoringAction = AuthoringDecider().decide(plan, authoring, gateSatisfied)
+            if (authoringAction == AuthoringNext.ReadyForDelivery) {
                 return when (val decisions = currentDeliveryDecisions(authoring, plan)) {
                     is SddResult.Failure -> decisions
                     is SddResult.Success -> SddResult.Success(state.toStatus(next, decisions.value))
                 }
             }
+            val round = if (authoringAction is AuthoringNext.NeedsUserInput) authoring.questionRounds.singleOrNull {
+                    it.id == authoringAction.roundId && it.disposition == RecordDisposition.CURRENT
+                } else null
+                if (authoringAction is AuthoringNext.NeedsUserInput && round == null)
+                    return failure(FailureCode.RUNTIME_DATA_INVALID, "Current question round is missing")
+                val role = when (authoringAction) {
+                    is AuthoringNext.ExecuteArtifact -> when (authoringAction.artifactId) {
+                        plan.mapping.proposal -> AuthoringRoles.proposal.id
+                        plan.mapping.tasks -> AuthoringRoles.tasksAuthor.id
+                        else -> AuthoringRoles.artifactAuthor.id
+                    }
+                    AuthoringNext.ExecuteQuestionReview -> AuthoringRoles.questionReviewer.id
+                    is AuthoringNext.ReviseCheckpoint -> when (authoringAction.checkpoint) {
+                        PROPOSAL_APPROVED -> AuthoringRoles.proposal.id
+                        PLANNING_APPROVED -> AuthoringRoles.planningReviser.id
+                        TASKS_APPROVED -> AuthoringRoles.tasksAuthor.id
+                        else -> null
+                    }
+                    is AuthoringNext.ResumeAfterQuestions -> if (authoringAction.artifactIds.size > 1) AuthoringRoles.planningReviser.id
+                        else when (authoringAction.artifactIds.singleOrNull()) {
+                            plan.mapping.proposal -> AuthoringRoles.proposal.id
+                            plan.mapping.tasks -> AuthoringRoles.tasksAuthor.id
+                            else -> AuthoringRoles.artifactAuthor.id
+                        }
+                    else -> null
+                }
+            return SddResult.Success(state.toStatus(next, authoringNext = authoringAction, questionRound = round, authoringRoleId = role))
         }
         return SddResult.Success(state.toStatus(next))
     }
@@ -118,7 +162,10 @@ internal class StatusQuery(
 }
 
 internal fun ChangeWorkflowState.toStatus(next: NextAction, deliveryDecisions: List<ApprovalDecision>? = null,
-                                           externalEdits: List<ArtifactRevision> = emptyList()): ChangeStatus = ChangeStatus(
+                                           externalEdits: List<ArtifactRevision> = emptyList(),
+                                           authoringNext: AuthoringNext? = null,
+                                           questionRound: QuestionRound? = null,
+                                           authoringRoleId: RoleId? = null): ChangeStatus = ChangeStatus(
     changeId = changeId,
     workflowId = workflowId,
     workflowVersion = workflowVersion,
@@ -129,4 +176,7 @@ internal fun ChangeWorkflowState.toStatus(next: NextAction, deliveryDecisions: L
     nextAction = next,
     deliveryDecisions = deliveryDecisions,
     externalEdits = externalEdits,
+    authoringNext = authoringNext,
+    questionRound = questionRound,
+    authoringRoleId = authoringRoleId,
 )

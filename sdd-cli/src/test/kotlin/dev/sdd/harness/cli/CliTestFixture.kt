@@ -96,7 +96,7 @@ internal class CliTestFixture private constructor(
         ),
         StatusCommand(StatusQuery(changeSource, store, authoringStore = authoringStore, openSpec = openSpec, revisionSource = revisionSource)),
         InitCommand(agentIntegrationOperations(detectedAgentVersionOutput)),
-        DoctorCommand(agentIntegrationOperations(detectedAgentVersionOutput)),
+        DoctorCommand(agentIntegrationOperations(detectedAgentVersionOutput), openSpec),
         StartCommand(StartWorkflow(openSpec, AuthoringPlanResolver(), authoringStore, StartReceiptStore(), changeLock)),
         ApproveCommand(DecisionWorkflow(openSpec, authoringStore, store, changeLock, clock, revisionSource, changeSource)),
         RejectCommand(DecisionWorkflow(openSpec, authoringStore, store, changeLock, clock, revisionSource, changeSource)),

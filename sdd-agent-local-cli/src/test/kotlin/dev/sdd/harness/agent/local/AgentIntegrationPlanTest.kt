@@ -95,22 +95,21 @@ class AgentIntegrationPlanTest {
 
             Drive one OpenSpec SDD feature through the repository harness.
 
-            Invoke this skill as `/sdd-feature <change-id>`.
+            Invoke this skill as `/sdd-feature <change-id>`. If no change exists yet, ask the user to review a goal file and run `sdd --format json start <change-id> --goal-file <reviewed-goal-file>` before invoking this skill.
 
             ## Procedure
 
-            1. Validate exactly one change-id.
-            2. Run sdd --format json doctor.
-            3. Run sdd --format json status <change-id>.
-            4. Run sdd --format json next <change-id>.
-            5. On READY, read only the returned execution package.
-            6. Verify executionId, output schema, and manifest permissions.
-            7. Perform the role under normal agent approvals.
-            8. Write the result only to resultCandidate.
-            9. Run sdd --format json submit <execution-id> <resultCandidate>.
-            10. Ask the harness for the next action.
+            1. Validate exactly one change-id and run `sdd --format json doctor`.
+            2. Check the response format version, OpenSpec capability status, and agent integration status. Report failures without guessing a workaround.
+            3. Run `sdd --format json status <change-id>`, then `sdd --format json next <change-id>`.
+            4. On `READY`, read the returned execution package. Verify executionId, output schema, input bindings, and manifest permissions. Perform that role under normal agent approvals. Place candidate files only in the execution package's candidate area and write the result JSON only to `resultCandidate`. Run `sdd --format json submit <execution-id> <resultCandidate>`.
+            5. On `NEEDS_USER_INPUT`, present every question. Wait for explicit answers. Create a version-1 answers file with the returned roundId, roundHash, and one answer per question. Call `sdd --format json answer <change-id> --file <answers-file>` only after explicit answers.
+            6. On `APPROVAL_REQUIRED`, present the exact bindings and checkpoint. Wait for the user's explicit choice. Call the returned approve command only after approval; call the returned reject command only after the user supplies feedback in a file.
+            7. On `READY_FOR_DELIVERY`, report the three approved checkpoint bindings and stop. Do not run apply or edit source files.
+            8. On `BLOCKED`, a domain failure, invalid JSON, or an unsupported format version, stop and report the exact safe failure code.
+            9. After an accepted result, answer, or decision, ask the harness for the next action. An accepted-but-blocked submission is not workflow completion.
 
-            Repeat steps 4 through 10 until a stop condition applies. An accepted-but-blocked submission is not workflow completion; ask the harness for the next action and obey the returned outcome.
+            Repeat the `next` loop until a stop condition applies.
 
             ## Action limit
 
@@ -120,8 +119,9 @@ class AgentIntegrationPlanTest {
 
             Stop without attempting a workaround when any of these conditions occurs:
 
-            - `NEEDS_USER_INPUT`: present the questions and wait for the user's answer.
-            - An approval action: present the subject and wait for explicit approval.
+            - `NEEDS_USER_INPUT`: present the questions and wait for explicit answers.
+            - `APPROVAL_REQUIRED`: present the bindings and wait for explicit approval or rejection.
+            - `READY_FOR_DELIVERY`: report the checkpoint bindings and stop.
             - `SPEC_CONFLICT` or `DESIGN_CONFLICT`: explain the durable conflict.
             - `PERMISSION_ERROR`: report the denied scope.
             - Stale execution input, invalid JSON, corrupt runtime state, or an immutable-record conflict.
@@ -131,15 +131,15 @@ class AgentIntegrationPlanTest {
 
             ## Safety boundaries
 
-            Do not directly modify `.sdd/agent-integration.json`, generated native skills, workflow definitions, runtime state, evidence, or OpenSpec artifacts unless an execution manifest explicitly grants that operation. Do not infer workflow advancement from model output. Do not run `sdd init --force`.
+            Do not run OpenSpec commands to write canonical change artifacts. Do not directly modify `.sdd/agent-integration.json`, generated native skills, workflow definitions, runtime state, evidence, or OpenSpec artifacts unless an execution manifest explicitly grants that operation. Do not infer workflow advancement from model output. Do not run apply or `sdd init --force`.
         """.trimIndent() + "\n"
 
         const val EXPECTED_CONTRACT_SHA256 =
-            "e9a82f8a072d9d84210b120968b43f38db66bd3145e55493ce1966e321441253"
+            "702a07683e1028fb543764496cbe3da2e9d06def286162f2ade5f0fe998fb9ea"
         const val EXPECTED_CLAUDE_SHA256 =
-            "b428942a5cc15d010b7c083394bdb71cd398aaf36619ea8e7cd364f2533609e0"
+            "729e5d2f9075a3870093ac877c2393d2574d6c440a679b44eace92f66ef2bfe8"
         const val EXPECTED_QWEN_SHA256 =
-            "6b581d0d8b38263488fcacc471c514b4b993d61ae38dbceba1ddd714c87882b3"
+            "3170f4959e1a3d16e444951eb1af40a3fc856be6faf2c7972bd6a8d36cae677e"
 
         val EXPECTED_CLAUDE_PROJECTION = """
             ---
@@ -147,7 +147,7 @@ class AgentIntegrationPlanTest {
             description: Drive one OpenSpec SDD feature through the repository harness
             disable-model-invocation: true
             ---
-            <!-- sdd-generated provider=claude-code projection=1 contract-sha256=e9a82f8a072d9d84210b120968b43f38db66bd3145e55493ce1966e321441253 -->
+            <!-- sdd-generated provider=claude-code projection=1 contract-sha256=702a07683e1028fb543764496cbe3da2e9d06def286162f2ade5f0fe998fb9ea -->
 
             Read `.sdd/skills/sdd-feature.md` from the repository root and follow it exactly.
             Treat the text supplied after `/sdd-feature` as the required `change-id`.
@@ -159,7 +159,7 @@ class AgentIntegrationPlanTest {
             description: Drive one OpenSpec SDD feature through the repository harness
             disable-model-invocation: true
             ---
-            <!-- sdd-generated provider=qwen-code projection=1 contract-sha256=e9a82f8a072d9d84210b120968b43f38db66bd3145e55493ce1966e321441253 -->
+            <!-- sdd-generated provider=qwen-code projection=1 contract-sha256=702a07683e1028fb543764496cbe3da2e9d06def286162f2ade5f0fe998fb9ea -->
 
             Read `.sdd/skills/sdd-feature.md` from the repository root and follow it exactly.
             Treat the text supplied after `/sdd-feature` as the required `change-id`.
@@ -173,7 +173,7 @@ class AgentIntegrationPlanTest {
               "maxActionsPerInvocation": 10,
               "contract": {
                 "path": ".sdd/skills/sdd-feature.md",
-                "sha256": "e9a82f8a072d9d84210b120968b43f38db66bd3145e55493ce1966e321441253"
+                "sha256": "702a07683e1028fb543764496cbe3da2e9d06def286162f2ade5f0fe998fb9ea"
               },
               "providers": [
                 {
@@ -182,7 +182,7 @@ class AgentIntegrationPlanTest {
                   "files": [
                     {
                       "path": ".claude/skills/sdd-feature/SKILL.md",
-                      "sha256": "b428942a5cc15d010b7c083394bdb71cd398aaf36619ea8e7cd364f2533609e0"
+                      "sha256": "729e5d2f9075a3870093ac877c2393d2574d6c440a679b44eace92f66ef2bfe8"
                     }
                   ]
                 },
@@ -192,7 +192,7 @@ class AgentIntegrationPlanTest {
                   "files": [
                     {
                       "path": ".qwen/skills/sdd-feature/SKILL.md",
-                      "sha256": "6b581d0d8b38263488fcacc471c514b4b993d61ae38dbceba1ddd714c87882b3"
+                      "sha256": "3170f4959e1a3d16e444951eb1af40a3fc856be6faf2c7972bd6a8d36cae677e"
                     }
                   ]
                 }
