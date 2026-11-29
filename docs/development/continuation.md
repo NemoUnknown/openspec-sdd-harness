@@ -4,6 +4,7 @@
 
 - JDK 21
 - Git
+- Node.js 20.19.0+ and OpenSpec CLI 1.13.2 for authoring and opt-in real compatibility checks
 - Network access to Maven Central on the first build
 
 Use the checked-in Gradle wrapper. IntelliJ IDEA is optional; no step depends on an IDE or chat history.
@@ -23,7 +24,7 @@ Repository-owned files override remembered chat context.
 - `sdd-agent-api`: role, permission, execution-package, and adapter contracts.
 - `sdd-agent-generic`: atomic package export and structured submission.
 - `sdd-agent-local-cli`: compiled Claude Code/Qwen Code detection, deterministic repository integration projections, ownership verification, and diagnostics.
-- `sdd-openspec`: safe OpenSpec change-file boundary.
+- `sdd-openspec`: contained change-file boundary and bounded OpenSpec CLI adapter.
 - `sdd-vcs-git`: Git revision and changed-path evidence.
 - `sdd-profile-api`: profile and discovery contracts.
 - `sdd-profile-java-spring`: deterministic Java/Spring evidence discovery.
@@ -48,7 +49,7 @@ The committed layout is provider-dependent:
 
 The manifest is version `1` and records generator version `1`, the neutral contract hash, and only the generated ownership plan. `.sdd/skills/sdd-feature.md` is the complete neutral procedure; native `SKILL.md` files are generated provider projections that load it. `sdd init --check` and `sdd doctor` are read-only. A valid manifest permits safe regeneration of recorded generated files; drift is typed and non-mutating. `sdd init --force` is limited to the valid recorded ownership plan, rejects path/symlink escapes, preserves sibling files, and never deletes integration files.
 
-The agent-facing JSON protocol emits one UTF-8 object on stdout with `formatVersion: 1`; `doctor`, `status`, `next`, and `submit` have success/domain-failure/usage envelopes and preserve exit codes `0`/`1`/`2`. The generated skill processes at most ten `next` outcomes per invocation. It stops for user input, approval actions, specification/design conflicts, permission errors, stale/invalid/corrupt/immutable inputs, unsupported response versions, completion, and the ten-action limit. It retains normal client permission prompts and follows manifest permissions; it does not directly edit generated integration or harness state.
+The agent-facing JSON protocol emits one UTF-8 object on stdout with `formatVersion: 1`; `start`, `doctor`, `status`, `next`, `submit`, `answer`, `approve`, and `reject` preserve exit codes `0`/`1`/`2` for success/domain failure/usage. Doctor reports OpenSpec capability status without recording executable details. The neutral skill processes at most ten `next` outcomes per invocation, pauses for explicit user answers and decisions, and stops at `READY_FOR_DELIVERY`. It retains normal client permission prompts and follows manifest permissions; it does not directly edit generated integration, harness state, canonical OpenSpec files, or repository sources.
 
 ## Runtime layout
 
@@ -89,11 +90,13 @@ While holding the per-change lock, submission recovery proceeds in this order:
 
 An identical retry resumes at the first missing durable record, preserves the receipt's original `acceptedAt`, and does not duplicate immutable records. Different content for an existing immutable ID is rejected. The command prints success only after the final state write succeeds.
 
-## Current authoring boundary (Tasks 9–10)
+## Current authoring lifecycle
 
-For a started change, `next` dispatches project exploration, proposal authoring, then `question-reviewer` after the proposal is approved. The reviewer can confirm an empty question list with `COMPLETED`, or return 1–32 typed questions with `NEEDS_USER_INPUT`. The latter persists a question round and makes `next` return its ID, SHA-256 hash, ordered questions, answer schema version, and file-based command. `answer <change-id> --file <answers-file>` accepts exactly one answer for every current question. The answer file uses `{ "formatVersion": 1, "roundId": "…", "roundHash": "…", "answers": [{ "questionId": "…", "value": "…" }] }`; it must be at most 64 KiB. Put it outside the repository or under ignored `.sdd/runtime/` so it does not change the tracked source snapshot while answering. An identical answer retry is safe; changed answers, stale hashes, source drift, and incomplete or invalid sets are rejected. The typed question set, rather than prose in a model summary, controls the pause.
+The completed authoring flow is documented in the [English](../guides/feature-lifecycle.md) and [Russian](../guides/feature-lifecycle.ru.md) guides. A started change passes project exploration, proposal authoring and `proposal-approved`, typed question review and explicit answers, requirements and design authoring with `planning-approved`, tasks authoring with `tasks-approved`, then `READY_FOR_DELIVERY`. Artifact ordering follows the current OpenSpec schema graph; the built-in spec-driven schema selects specs before design. Rejection schedules a changed revision, and a question from an artifact or planning reviser pauses and resumes the same requested revision.
 
-The core decider selects mapped requirements before mapped design, then other task ancestors; it chooses the first ready artifact within each group by ID. Task 11 added the neutral `openspec-artifact-author` and `openspec-planning-reviser` roles, planning approval and rejection, and follow-up question resumption through the CLI. The Task 10 plan's illustrative `specs-author` role name was superseded by the compiled neutral role with the actual artifact ID in its execution contract.
+Authoring candidates are written only below the execution's `candidate/` directory and submitted through the version-1 structured result envelope. Publication uses a contained mirror, a durable promotion receipt, immutable artifact/evidence records, and state-last replacement. OpenSpec 1.13.2 validates a complete change once specs exist. Before that, its single expected missing-delta finding is allowed only while the schema's specs artifact remains incomplete; every other finding blocks publication. The real opt-in CLI lifecycle test covers proposal, question review, specs, design, tasks, all three decisions, and the terminal boundary.
+
+`status` is read-only and projects current authoring roles, questions, approvals, external-edit reconciliation, and delivery readiness. Valid manual edits to declared OpenSpec targets are recorded as external revisions by `next` or a decision command. Unrelated repository edits, invalid targets, graph drift, and stale approval subjects are rejected or require fresh exploration. A fresh clone without runtime freshness data may require exploration again. Unstarted changes retain the original project-exploration behavior.
 
 ## Acceptance evidence map
 
@@ -125,18 +128,12 @@ git diff --check
 git status --short
 ```
 
-## Current authoring boundary and next task
+## Current boundary and next task
 
-Tasks 1–12 of the approved [authoring lifecycle plan](../superpowers/plans/2026-09-12-openspec-authoring-lifecycle.md) are implemented on `codex/openspec-authoring-continue`. The [design](../superpowers/specs/2026-09-11-openspec-authoring-lifecycle-design.md) remains the authority. `sdd start` provides recoverable intake; execution packages carry optional authoring contracts and a `candidate/` directory. Generic submission delegates role-specific parsing to a caller-supplied validator. Legacy project-explorer receipts remain readable.
+Tasks 1–15 of the approved [authoring lifecycle plan](../superpowers/plans/2026-09-12-openspec-authoring-lifecycle.md) are implemented on `codex/openspec-authoring-continue`. The [design](../superpowers/specs/2026-09-11-openspec-authoring-lifecycle-design.md) and [RED/GREEN record](red-green-log.md) remain durable project memory. The real adapter/start evidence is in [OpenSpec 1.13.2 compatibility](openspec-1.13.2-compatibility.md); the opt-in full lifecycle test extends that evidence to the terminal authoring state. Compatibility with OpenSpec 1.9.x or other versions is unverified.
 
-The CLI-layer authoring validator checks versioned envelopes, artifact identities, operation ownership, target containment, candidate symlinks, byte/count limits, and typed questions. Started changes dispatch `proposal-author` after a satisfied project context. `submit` publishes its validated candidate and records an immutable proposal artifact/evidence pair before the durable authoring revision. `next` presents `proposal-approved` with exact file hashes; `approve` and `reject --feedback-file` record explicit decisions. Rejection schedules revision 2 and refuses a byte-identical replacement. An approved proposal leads to structured question review, then neutral authoring of requirements, design and any additional task ancestors. Planning rejection runs one bundle reviser; changed artifact bindings receive new revisions, while unchanged artifacts retain theirs. Questions from an artifact or bundle revision pause execution and resume the same requested revision after answers. Unstarted changes retain the original completion behavior.
+`READY_FOR_DELIVERY` is a planning handoff, not implementation completion. No harness command performs source implementation, automated feature review, OpenSpec apply, or archive. The next design increment needs a separate delivery lifecycle spec and explicit gates for implementation, tests, review, correction, and release/archival decisions. Preserve the present approval hashes and task checkboxes until that lifecycle is designed.
 
-The Task 8 publication service validates an isolated OpenSpec mirror, freezes candidate/backup bytes, and persists a version-1 receipt under `.sdd/runtime/promotions/`. It publishes per-file atomic moves/deletes only after checking every old-or-new state. Unexpected bytes, symlinks, changed requests, or damaged snapshots are conflicts. Unchanged files from the previous revision remain in the binding set and are rechecked. Complete temporary payloads are installed without replacing an existing winner; interrupted preparation stays in ignored runtime rather than poisoning a deterministic slot. This requires hard-link support on the repository filesystem and same-filesystem payload installation; it is process-interruption recovery, not a power-loss durability guarantee.
+Deferred non-blocking coverage: exact positive boundaries at 128 operations, 32 questions, and 4 MiB aggregate candidate bytes. Promotion cleanup failures after durable `COMPLETE` remain non-fatal without a bounded diagnostic. The known process-descendant timing test can fail in this host despite the affected authoring and real-CLI suites passing; see the latest RED/GREEN entry. Do not infer a product regression from that assertion alone.
 
-Continue with **Task 13: manual-edit and configuration-drift reconciliation**. Task 12 added `openspec-tasks-author`, task revisions, `tasks-approved`, and a read-only `READY_FOR_DELIVERY` projection in `next` and `status` with all three checkpoint subjects. The terminal projection starts no implementation action and does not change task checkboxes. Preserve the same lock, freshness, and state-last publication ordering. The [OpenSpec 1.13.2 compatibility evidence](openspec-1.13.2-compatibility.md) supplies the adapter/start baseline; real mirror validation and the full authoring flow have not yet been exercised against that CLI, and 1.9.x support is not established. A runtime freshness record captures the post-publication repository/OpenSpec snapshot before durable state replacement. Direct approval refuses later drift; `next` supersedes the published proposal and repeats project exploration. Durable `authoring-state.json` is excluded from Git source snapshots, while the committed intake still participates. A fresh clone without the runtime freshness record conservatively requires re-exploration; preserve this behavior until a portable baseline is designed.
-
-Deferred non-blocking Task 7 test additions: exact positive boundaries at 128 operations, 32 questions, and 4 MiB aggregate candidate bytes. A completed empty question review and ordinary rejection/acceptance cases are covered. A separate delivery-lifecycle design is still required for source implementation, review, correction loops, and final gates.
-
-Deferred Task 8 review minor: failed cleanup after durable `COMPLETE` remains non-fatal and preserves unexpected entries, but does not yet emit a bounded diagnostic. Add a path-safe warning when composing the next CLI slice; do not turn successful publication into a failure.
-
-Recovery uses the original `PromotionRequest`, including the previous revision's bindings. After a state-last interruption, reconstruct that original identity from execution/history rather than substituting the newly persisted revision as `previousBindings`.
+Recovery of a state-last interrupted publication uses the original `PromotionRequest`, including the previous revision's bindings. Reconstruct that original identity from execution/history rather than substituting newly persisted bindings. Never manually edit runtime receipts to recover.

@@ -5,6 +5,7 @@ import dev.sdd.harness.core.authoring.ContentBinding
 import dev.sdd.harness.core.error.*
 import dev.sdd.harness.core.id.*
 import dev.sdd.harness.openspec.OpenSpecCli
+import dev.sdd.harness.openspec.OpenSpecValidation
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
@@ -60,7 +61,9 @@ internal class ArtifactPromotionService(
             }
             val validationRoot = mirror.create(root, request.executionId, request.changeId, candidates.map { it.first.target to it.second })
             val validation = openSpec.validate(validationRoot, request.changeId).promotionValue()
-            if (!validation.valid) throw PromotionProblem(FailureCode.ARTIFACT_VALIDATION_FAILED)
+            if (!validation.valid && !missingDeltaBeforeSpecs(validationRoot, request, validation)) {
+                throw PromotionProblem(FailureCode.ARTIFACT_VALIDATION_FAILED)
+            }
             // Validation can take time: verify all old states before persisting or applying anything.
             candidates.forEachIndexed { index, (op, _) ->
                 PromotionFiles.check(PromotionFiles.currentHash(root, directory.resolve(op.target)) == oldBytes[index]?.let(PromotionFiles::hash))
@@ -142,6 +145,14 @@ internal class ArtifactPromotionService(
             record.backup?.let { PromotionFiles.check(PromotionFiles.currentHash(root, root.resolve(it)) == record.oldHash) }
             record.staged?.let { PromotionFiles.check(PromotionFiles.currentHash(root, root.resolve(it)) == record.newHash) }
         }
+    }
+
+    private fun missingDeltaBeforeSpecs(root: Path, request: PromotionRequest, validation: OpenSpecValidation): Boolean {
+        if (validation.issues.size != 1 || validation.issues.single().severity != "ERROR" ||
+            !validation.issues.single().message.startsWith("Change must have at least one delta.")
+        ) return false
+        val status = openSpec.status(root, request.changeId).promotionValue()
+        return status.artifacts.any { it.id.value == "specs" && it.state != dev.sdd.harness.openspec.OpenSpecArtifactState.COMPLETE }
     }
     private fun verifyRetained(root: Path, bindings: List<PromotionBindingJson>) {
         bindings.forEach { PromotionFiles.check(PromotionFiles.currentHash(root, root.resolve(it.path)) == it.hash) }

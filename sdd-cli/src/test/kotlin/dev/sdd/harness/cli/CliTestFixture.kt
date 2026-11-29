@@ -24,6 +24,7 @@ import dev.sdd.harness.core.id.ChangeId
 import dev.sdd.harness.core.id.ExecutionId
 import dev.sdd.harness.core.workflow.ChangeWorkflowState
 import dev.sdd.harness.openspec.FileOpenSpecChangeSource
+import dev.sdd.harness.openspec.OpenSpecCli
 import dev.sdd.harness.testkit.FixtureProject
 import dev.sdd.harness.vcs.ProcessGitRevisionSource
 import java.io.ByteArrayOutputStream
@@ -50,7 +51,7 @@ internal class CliTestFixture private constructor(
     val project: FixtureProject,
     private val injectedExecutionId: ExecutionId?,
     detectedAgentVersionOutput: String,
-    private val openSpec: FakeOpenSpecCli = FakeOpenSpecCli(),
+    private val openSpec: OpenSpecCli = FakeOpenSpecCli(),
     private val withExistingChange: Boolean = true,
 ) {
     val root = project.root
@@ -131,7 +132,7 @@ internal class CliTestFixture private constructor(
             withExistingChange: Boolean = true,
         ): CliTestFixture = CliTestFixture(FixtureProject.gitRepository(), executionId, detectedAgentVersionOutput, withExistingChange = withExistingChange)
 
-        fun createForStart(project: FixtureProject, openSpec: FakeOpenSpecCli): CliTestFixture =
+        fun createForStart(project: FixtureProject, openSpec: OpenSpecCli): CliTestFixture =
             CliTestFixture(project, null, "fixture 1.2.3\n", openSpec, withExistingChange = false)
     }
 }

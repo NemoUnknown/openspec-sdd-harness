@@ -8,6 +8,7 @@ This guide connects the SDD harness to Claude Code and/or Qwen Code in one Git r
 
 - JDK 21
 - Git
+- Node.js 20.19.0 or newer and OpenSpec CLI 1.13.2 for feature authoring
 - Claude Code and/or Qwen Code, installed and authenticated through their official process
 
 Use only the vendor documentation for installation and sign-in. Do not place credentials in the repository or generated integration files.
@@ -95,7 +96,7 @@ qwen
 /sdd-feature <change-id>
 ```
 
-`<change-id>` must identify an existing, contained directory under `openspec/changes/`. The current supported workflow is only `feature` version `1`, stage `project-exploration`, role `project-explorer`, and gate `project-context-valid`. It reads the existing change bundle; it does not author a proposal, questions, design, or tasks. Those are the next design boundary, not commands available in this increment.
+`<change-id>` must identify an existing, contained directory under `openspec/changes/`. Start a new feature with `sdd start <change-id> --goal-file <reviewed-goal-file>` before invoking the skill. The supported authoring flow reaches `READY_FOR_DELIVERY` after proposal, questions, requirements, design, tasks, and three explicit decisions. See the [complete feature guide](feature-lifecycle.md); source implementation and review remain outside this workflow.
 
 ## What the skill does
 
@@ -106,11 +107,14 @@ sdd --format json doctor
 sdd --format json status <change-id>
 sdd --format json next <change-id>
 sdd --format json submit <execution-id> <result-candidate>
+sdd --format json answer <change-id> --file <answers-file>
+sdd --format json approve <change-id> <checkpoint>
+sdd --format json reject <change-id> <checkpoint> --feedback-file <path>
 ```
 
 Each response is one UTF-8 JSON object on standard output with `formatVersion: 1`, a command name, and either `ok: true` plus an outcome or `ok: false` plus a typed failure. Successful commands exit `0`, domain failures exit `1`, and invalid command shape exits `2`. The response version is part of the contract: the skill stops if it receives an unsupported response format version.
 
-For a `READY` outcome, `next` supplies a repository-relative execution directory, execution ID, role ID, and result candidate. The skill reads only that execution package, verifies its manifest and output schema, works under the execution manifest's permissions, writes only the returned result candidate, and submits it. It never infers completion from a model response.
+For a `READY` outcome, `next` supplies a repository-relative execution directory, execution ID, role ID, and result candidate. The skill reads that execution package, verifies its manifest and output schema, works under the manifest's permissions, writes draft artifacts only below its `candidate/` directory and the result JSON at the returned result candidate, then submits it. It never infers completion from a model response.
 
 After every submission it asks `next` again. It counts `next` outcomes and processes at most ten actions in one `/sdd-feature` invocation. At that limit it stops cleanly and prints the exact continuation command:
 
@@ -118,7 +122,7 @@ After every submission it asks `next` again. It counts `next` outcomes and proce
 /sdd-feature <change-id>
 ```
 
-It also stops, without attempting a workaround, for user input, an approval action, `SPEC_CONFLICT`, `DESIGN_CONFLICT`, `PERMISSION_ERROR`, stale execution input, invalid JSON, corrupt runtime state, immutable-record conflict, an unsupported response format, workflow completion, or the ten-action limit.
+It presents questions and exact approval bindings, waits for the user's explicit answer or decision, then uses `answer`, `approve`, or `reject` as directed. It stops at `READY_FOR_DELIVERY`, a conflict or permission failure, stale/invalid/corrupt inputs, an unsupported response format, or the ten-action limit. It does not run apply or edit source files.
 
 An accepted `submit` can still report a blocked gate. That is a durable, successful submission (exit `0`), not workflow advancement: an artifact is recorded, no positive evidence is created, and the action remains incomplete. Ask `next` again and follow the returned outcome. Normally it is `READY` and makes a new attempt; exit `1` from `next` is reserved for genuine blocked or no-action-available outcomes.
 

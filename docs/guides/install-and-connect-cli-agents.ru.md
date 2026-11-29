@@ -8,6 +8,7 @@
 
 - JDK 21
 - Git
+- Node.js 20.19.0 или новее и OpenSpec CLI 1.13.2 для authoring-цикла
 - Claude Code и/или Qwen Code, установленные и авторизованные официальным способом
 
 Для установки и входа используйте только документацию поставщика. Не сохраняйте credentials в репозитории или сгенерированных integration-файлах.
@@ -97,7 +98,7 @@ qwen
 /sdd-feature <change-id>
 ```
 
-`<change-id>` должен указывать на существующий каталог внутри `openspec/changes/` и не выходить за его пределы. Сейчас поддерживается только workflow `feature` версии `1`, stage `project-exploration`, role `project-explorer` и gate `project-context-valid`. Harness читает существующий change bundle, но пока не создаёт proposal, вопросы, design или tasks. Это граница следующего этапа проектирования, а не доступные команды текущей версии.
+`<change-id>` должен указывать на существующий каталог внутри `openspec/changes/` и не выходить за его пределы. Новую feature сначала запустите командой `sdd start <change-id> --goal-file <reviewed-goal-file>`. Поддерживаемый authoring-цикл доходит до `READY_FOR_DELIVERY` через proposal, вопросы, requirements, design, tasks и три явных решения. Полный порядок приведён в [инструкции по feature](feature-lifecycle.ru.md); реализация и review исходников пока вне workflow.
 
 ## Что делает skill
 
@@ -108,11 +109,14 @@ sdd --format json doctor
 sdd --format json status <change-id>
 sdd --format json next <change-id>
 sdd --format json submit <execution-id> <result-candidate>
+sdd --format json answer <change-id> --file <answers-file>
+sdd --format json approve <change-id> <checkpoint>
+sdd --format json reject <change-id> <checkpoint> --feedback-file <path>
 ```
 
 Каждый ответ — один UTF-8 JSON object в standard output. Он содержит `formatVersion: 1`, имя команды и либо `ok: true` с outcome, либо `ok: false` с typed failure. Успешные команды возвращают exit code `0`, domain failures — `1`, некорректная форма команды — `2`. Версия ответа является частью contract: skill останавливается при неподдерживаемой версии формата.
 
-Для outcome `READY` команда `next` возвращает repository-relative execution directory, execution ID, role ID и result candidate. Skill читает только этот execution package, проверяет его manifest и output schema, работает в рамках разрешений execution manifest, записывает только указанный result candidate и отправляет его через `submit`. Ответ модели сам по себе никогда не считается подтверждением завершения.
+Для outcome `READY` команда `next` возвращает repository-relative execution directory, execution ID, role ID и result candidate. Skill читает этот execution package, проверяет manifest и output schema, работает в рамках разрешений manifest, записывает черновые артефакты только в его `candidate/` и JSON-результат по указанному адресу result candidate, затем отправляет его через `submit`. Ответ модели сам по себе никогда не считается подтверждением завершения.
 
 После каждого `submit` skill снова вызывает `next`. Он считает outcomes команды `next` и обрабатывает не более десяти действий за один вызов `/sdd-feature`. После достижения лимита skill корректно останавливается и выводит точную команду продолжения:
 
@@ -120,7 +124,7 @@ sdd --format json submit <execution-id> <result-candidate>
 /sdd-feature <change-id>
 ```
 
-Skill также останавливается без попыток обхода при необходимости пользовательского ввода или approval action, а также при `SPEC_CONFLICT`, `DESIGN_CONFLICT`, `PERMISSION_ERROR`, устаревших execution inputs, некорректном JSON, повреждённом runtime state, конфликте immutable record, неподдерживаемой версии формата ответа, завершении workflow или достижении лимита в десять действий.
+Skill показывает вопросы и точные bindings для approval, ждёт явного ответа или решения пользователя, а затем вызывает `answer`, `approve` или `reject` согласно этому решению. Он останавливается на `READY_FOR_DELIVERY`, при конфликте или ошибке разрешений, устаревших/некорректных/повреждённых входах, неподдерживаемой версии формата или лимите десяти действий. Skill не запускает apply и не редактирует исходный код.
 
 Принятый `submit` всё ещё может вернуть заблокированный gate. Это успешная durable submission с exit code `0`, но не продвижение workflow: artifact сохранён, положительный evidence не создан, действие остаётся незавершённым. Снова вызовите `next` и следуйте его outcome. Обычно будет возвращён результат `READY` для новой попытки; exit code `1` от `next` предназначен только для действительно заблокированного состояния или отсутствия доступного действия.
 

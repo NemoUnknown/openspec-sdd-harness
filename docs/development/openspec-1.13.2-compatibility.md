@@ -1,6 +1,6 @@
 # OpenSpec CLI 1.13.2: real-contract evidence
 
-Status: adapter and `sdd start` contract verified against OpenSpec CLI 1.13.2 on 2026-09-28. This does not establish compatibility with 1.9.x or any other CLI version.
+Status: adapter and `sdd start` contract verified against OpenSpec CLI 1.13.2 on 2026-09-28; the complete authoring flow through `READY_FOR_DELIVERY` was verified on 2026-11-29. This does not establish compatibility with 1.9.x or any other CLI version.
 
 The opt-in suite uses `@fission-ai/openspec@1.13.2` from a temporary npm prefix on `PATH` and fresh temporary repositories. The normal Gradle `test` task excludes its `openspec-compatibility` tag. Both opt-in tasks disable up-to-date and build-cache reuse so an earlier run cannot certify a different executable. The CLI version check returned `1.13.2`; no executable location or machine-specific JSON is committed here.
 
@@ -38,4 +38,6 @@ Observed verification: the four adapter tests and two real-start tests passed, a
 
 The two existing process-tree timeout tests fail under this task's sandbox because their child-process liveness assertions remain true after termination. The same two tests passed in an unsandboxed diagnostic run. This is recorded as a verification-environment constraint, not a product fix or a reason to disable them.
 
-Unsupported in this slice: 1.9.x compatibility, custom or experimental OpenSpec schemas, `openspec/work`, and the authoring steps after `sdd start`. Continue with Task 7 of the approved authoring plan next.
+The added opt-in CLI test uses a fresh Git repository and the real OpenSpec 1.13.2 executable. It runs `start`, project exploration, proposal publication and approval, empty question review, specs and design publication, planning approval, tasks publication and approval, then checks `READY_FOR_DELIVERY` with unchecked task boxes. This caught a real partial-change mismatch: `openspec validate --type change --strict --json` reports its single “Change must have at least one delta” error before specs exist. The harness now permits only that specific finding while OpenSpec status still marks specs incomplete. Once a spec file exists, full strict validation must pass; all other findings continue to block publication.
+
+Unsupported: 1.9.x and other CLI versions, custom or experimental OpenSpec schemas, `openspec/work`, implementation, source review, apply, and archive. The full lifecycle test exercises the no-questions branch; typed question and answer branches remain covered by deterministic CLI acceptance tests.
