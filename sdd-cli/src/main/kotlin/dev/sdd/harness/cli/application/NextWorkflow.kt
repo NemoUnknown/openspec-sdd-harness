@@ -99,7 +99,7 @@ internal class NextWorkflow(
                     else {
                         val expected = FeatureWorkflow.fingerprint(bundle, revision, FeatureWorkflow.role)
                         val contextCurrent = state.attempts.any { it.disposition == AttemptDisposition.SATISFIED && it.fingerprint == expected }
-                        val published = when (val result = authoring!!.publishedFresh(root, changeId, revision, bundle)) {
+                        val published = when (val result = authoring!!.publishedFresh(root, changeId, revision, bundle, contextCurrent)) {
                             is SddResult.Failure -> return@withLock result
                             is SddResult.Success -> result.value
                         }

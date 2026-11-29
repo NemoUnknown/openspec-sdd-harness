@@ -3,6 +3,7 @@ package dev.sdd.harness.cli.application
 import dev.sdd.harness.cli.runtime.FileRuntimeStore
 import dev.sdd.harness.cli.runtime.FileAuthoringStore
 import dev.sdd.harness.core.authoring.ApprovalDecision
+import dev.sdd.harness.core.authoring.ArtifactRevision
 import dev.sdd.harness.core.authoring.AuthoringDecider
 import dev.sdd.harness.core.authoring.AuthoringNext
 import dev.sdd.harness.core.authoring.RecordDisposition
@@ -33,6 +34,7 @@ internal data class ChangeStatus(
     val gateEvaluation: GateEvaluation?,
     val nextAction: NextAction,
     val deliveryDecisions: List<ApprovalDecision>? = null,
+    val externalEdits: List<ArtifactRevision> = emptyList(),
 )
 
 internal class StatusQuery(
@@ -77,6 +79,14 @@ internal class StatusQuery(
                 is SddResult.Failure -> return resolved
                 is SddResult.Success -> resolved.value.plan
             }
+            when (val inspected = AuthoringDriftReconciler(openSpec).inspect(root, plan, authoring)) {
+                is SddResult.Failure -> return inspected
+                is SddResult.Success -> when (val drift = inspected.value) {
+                    DriftInspection.Clean -> Unit
+                    is DriftInspection.Invalid -> return SddResult.Failure(drift.failure)
+                    is DriftInspection.ValidExternalRevisions -> return SddResult.Success(state.toStatus(next, externalEdits = drift.revisions))
+                }
+            }
             val gateSatisfied = state.decisionState.satisfiedGates.contains(FeatureWorkflow.gateId)
             if (AuthoringDecider().decide(plan, authoring, gateSatisfied) == AuthoringNext.ReadyForDelivery) {
                 val proposalExecution = authoring.revisions.lastOrNull {
@@ -107,7 +117,8 @@ internal class StatusQuery(
         SddResult.Failure(SddFailure(code, message))
 }
 
-internal fun ChangeWorkflowState.toStatus(next: NextAction, deliveryDecisions: List<ApprovalDecision>? = null): ChangeStatus = ChangeStatus(
+internal fun ChangeWorkflowState.toStatus(next: NextAction, deliveryDecisions: List<ApprovalDecision>? = null,
+                                           externalEdits: List<ArtifactRevision> = emptyList()): ChangeStatus = ChangeStatus(
     changeId = changeId,
     workflowId = workflowId,
     workflowVersion = workflowVersion,
@@ -117,4 +128,5 @@ internal fun ChangeWorkflowState.toStatus(next: NextAction, deliveryDecisions: L
     gateEvaluation = latestGateEvaluation,
     nextAction = next,
     deliveryDecisions = deliveryDecisions,
+    externalEdits = externalEdits,
 )

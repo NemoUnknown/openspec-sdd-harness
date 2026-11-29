@@ -27,6 +27,7 @@ internal class DecisionWorkflow(
     private val decider = AuthoringDecider()
     private val invalidator = AuthoringInvalidator()
     private val freshness = AuthoringFreshnessStore()
+    private val drift = AuthoringDriftReconciler(openSpec, authoringStore)
 
     fun approve(root: Path, changeId: ChangeId, checkpoint: ApprovalId): SddResult<ApprovalDecision> = decide(root, changeId, checkpoint, DecisionValue.APPROVED, null)
     fun reject(root: Path, changeId: ChangeId, checkpoint: ApprovalId, feedback: String): SddResult<ApprovalDecision> {
@@ -45,16 +46,19 @@ internal class DecisionWorkflow(
                 is SddResult.Failure -> return@withLock result
                 is SddResult.Success -> result.value
             }
+            val authoringState = when (val result = drift.reconcileCurrent(root, resolved.plan, loaded.state, changeSource, revisionSource)) {
+                is SddResult.Failure -> return@withLock result
+                is SddResult.Success -> result.value
+            }
             val workflow = when (val result = runtimeStore.loadState(root, changeId)) {
                 is SddResult.Failure -> return@withLock result
                 is SddResult.Success -> result.value
             }
             val gateSatisfied = workflow?.decisionState?.satisfiedGates?.contains(FeatureWorkflow.gateId) == true
-            val next = decider.decide(resolved.plan, loaded.state, gateSatisfied)
+            val next = decider.decide(resolved.plan, authoringState, gateSatisfied)
             val expected = next as? AuthoringNext.ApprovalRequired
             if (checkpoint in setOf(PROPOSAL_APPROVED, PLANNING_APPROVED, TASKS_APPROVED)) {
-                val proposal = loaded.state.revisions.lastOrNull { it.artifactId == resolved.plan.mapping.proposal && it.disposition == RecordDisposition.CURRENT }
-                val executionId = proposal?.executionId
+                val proposal = authoringState.revisions.lastOrNull { it.artifactId == resolved.plan.mapping.proposal && it.disposition == RecordDisposition.CURRENT }
                     ?: return@withLock failure(FailureCode.APPROVAL_NOT_EXPECTED, "No published proposal is current")
                 val baseline = when (val result = freshness.load(root, changeId)) {
                     is SddResult.Failure -> return@withLock result
@@ -68,11 +72,11 @@ internal class DecisionWorkflow(
                     is SddResult.Failure -> return@withLock result
                     is SddResult.Success -> result.value
                 }
-                if (!baseline.matches(executionId, revision, bundle)) return@withLock failure(FailureCode.APPROVAL_STALE, "Repository or OpenSpec inputs changed")
+                if (!baseline.matches(proposal.executionId ?: baseline.executionId, revision, bundle)) return@withLock failure(FailureCode.APPROVAL_STALE, "Repository or OpenSpec inputs changed")
             }
             if (expected == null || expected.checkpoint != checkpoint) {
                 val prior = loaded.state.decisions.lastOrNull { it.checkpoint == checkpoint && it.value == value }
-                val currentSubject = currentSubject(resolved.plan, loaded.state, checkpoint)
+                val currentSubject = currentSubject(resolved.plan, authoringState, checkpoint)
                 if (prior != null && prior.feedback == feedback && prior.subject == currentSubject && bindingsFresh(root, prior.subject)) {
                     return@withLock SddResult.Success(prior)
                 }
@@ -81,8 +85,8 @@ internal class DecisionWorkflow(
             }
             if (!bindingsFresh(root, expected.subject)) return@withLock failure(FailureCode.APPROVAL_STALE, "Checkpoint files changed")
             val decision = ApprovalDecision(checkpoint, expected.subject, value, feedback, clock.instant())
-            val updated = if (value == DecisionValue.REJECTED) invalidator.reject(resolved.plan, loaded.state, decision)
-                else loaded.state.copy(decisions = loaded.state.decisions + decision)
+            val updated = if (value == DecisionValue.REJECTED) invalidator.reject(resolved.plan, authoringState, decision)
+                else authoringState.copy(decisions = authoringState.decisions + decision)
             when (val saved = authoringStore.save(root, updated)) {
                 is SddResult.Failure -> saved
                 is SddResult.Success -> SddResult.Success(decision)

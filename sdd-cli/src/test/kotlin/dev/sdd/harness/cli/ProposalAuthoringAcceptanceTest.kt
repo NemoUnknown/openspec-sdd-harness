@@ -134,15 +134,14 @@ class ProposalAuthoringAcceptanceTest {
     }
 
     @Test
-    fun `approval rejects changed proposal bytes`() {
+    fun `approval records changed proposal bytes as external revision`() {
         val fixture = startedAndExplored()
         val id = fixture.outcomeString(fixture.nextJson("add-cache"), "executionId")
         val result = writeProposal(fixture, id, "Draft\n")
         assertEquals(0, fixture.run("submit", id, fixture.root.relativize(result).toString()).exitCode)
         Files.writeString(fixture.root.resolve("openspec/changes/add-cache/proposal.md"), "Edited outside harness\n")
-        val stale = fixture.run("approve", "add-cache", "proposal-approved")
-        assertEquals(1, stale.exitCode)
-        assertTrue(stale.error.contains("APPROVAL_STALE"), stale.error)
+        val approved = fixture.run("approve", "add-cache", "proposal-approved")
+        assertEquals(0, approved.exitCode, approved.error)
     }
 
     @Test

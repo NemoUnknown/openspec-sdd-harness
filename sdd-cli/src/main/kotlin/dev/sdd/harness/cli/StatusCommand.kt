@@ -60,7 +60,16 @@ private fun renderJsonStatus(status: ChangeStatus, out: PrintStream): Int = Json
         put("activeExecutionId", status.activeExecutionId?.value)
         put("lastExecutionId", status.lastExecutionId?.value)
         put("gate", status.gateEvaluation?.toJson() ?: JsonNull)
-        put("next", status.deliveryDecisions?.let { decisions -> buildJsonObject {
+        put("next", if (status.externalEdits.isNotEmpty()) buildJsonObject {
+            put("type", "EXTERNAL_EDIT_REVIEW_REQUIRED")
+            put("artifacts", JsonArray(status.externalEdits.map { revision -> buildJsonObject {
+                put("artifactId", revision.artifactId.value)
+                put("revision", revision.revision)
+                put("files", JsonArray(revision.files.map { binding -> buildJsonObject {
+                    put("path", binding.path); put("hash", binding.hash.value)
+                } }))
+            } }))
+        } else status.deliveryDecisions?.let { decisions -> buildJsonObject {
             put("type", "READY_FOR_DELIVERY")
             put("checkpoints", JsonArray(decisions.map { decision -> buildJsonObject {
                 put("checkpointId", decision.checkpoint.value)
@@ -121,7 +130,7 @@ internal fun renderStatus(status: ChangeStatus, out: PrintStream): Int {
             }",
         )
     }
-    out.println("Next: ${if (status.deliveryDecisions != null) "ready for delivery" else renderNextAction(status.nextAction)}")
+    out.println("Next: ${if (status.externalEdits.isNotEmpty()) "external OpenSpec edits require reconciliation with next" else if (status.deliveryDecisions != null) "ready for delivery" else renderNextAction(status.nextAction)}")
     status.deliveryDecisions?.forEach { decision ->
         out.println("${decision.checkpoint.value}:")
         decision.subject.forEach { out.println("${it.path} ${it.hash.value}") }

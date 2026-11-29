@@ -165,7 +165,9 @@ class AuthoringQuestionsAcceptanceTest {
         Files.writeString(fixture.root.resolve("openspec/changes/add-cache/proposal.md"), "Changed proposal\n")
         val file = answerFile(answerJson(id, hash, """[{"questionId":"cache-scope","value":"Public GET"}]"""))
         assertEquals(1, fixture.run("answer", "add-cache", "--file", file.toString()).exitCode)
-        assertEquals("project-explorer", fixture.outcomeString(fixture.nextJson("add-cache"), "roleId"))
+        val next = fixture.nextJson("add-cache")
+        assertEquals("APPROVAL_REQUIRED", fixture.outcomeType(next))
+        assertEquals("proposal-approved", fixture.outcomeString(next, "checkpointId"))
         val state = (FileAuthoringStore().load(fixture.root, ChangeId("add-cache")) as SddResult.Success).value!!.state
         assertTrue(state.questionRounds.all { it.disposition == dev.sdd.harness.core.authoring.RecordDisposition.SUPERSEDED })
     }

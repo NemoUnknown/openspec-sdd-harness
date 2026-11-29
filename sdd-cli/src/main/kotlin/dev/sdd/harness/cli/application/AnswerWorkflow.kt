@@ -27,6 +27,7 @@ internal class AnswerWorkflow(
     private val context = AuthoringContext(openSpec)
     private val freshness = AuthoringFreshnessStore()
     private val decider = AuthoringDecider()
+    private val drift = AuthoringDriftReconciler(openSpec, authoringStore)
 
     fun answer(root: Path, changeId: ChangeId, bytes: ByteArray): SddResult<QuestionRound> {
         if (!RuntimeIdentifierPolicy.isValid(changeId.value)) return failure(FailureCode.INVALID_IDENTIFIER, "Invalid change ID")
@@ -40,13 +41,17 @@ internal class AnswerWorkflow(
                 is SddResult.Failure -> return@withLock result
                 is SddResult.Success -> result.value
             }
-            val round = loaded.state.questionRounds.singleOrNull { it.disposition == RecordDisposition.CURRENT }
+            val authoringState = when (val result = drift.reconcileCurrent(root, resolved.plan, loaded.state, changeSource, revisionSource)) {
+                is SddResult.Failure -> return@withLock result
+                is SddResult.Success -> result.value
+            }
+            val round = authoringState.questionRounds.singleOrNull { it.disposition == RecordDisposition.CURRENT }
                 ?: return@withLock failure(FailureCode.ANSWER_SET_MISMATCH, "No current question round")
             if (round.id.value != envelope.roundId || round.roundHash.value != envelope.roundHash ||
                 round.roundHash != questionRoundHash(round)) {
                 return@withLock failure(FailureCode.ANSWER_SET_MISMATCH, "Question round identity is stale")
             }
-            val proposal = loaded.state.revisions.lastOrNull {
+            val proposal = authoringState.revisions.lastOrNull {
                 it.artifactId == resolved.plan.mapping.proposal && it.disposition == RecordDisposition.CURRENT
             } ?: return@withLock failure(FailureCode.ANSWER_SET_MISMATCH, "Proposal is no longer current")
             if (round.boundInputs != proposal.files) return@withLock failure(FailureCode.ANSWER_SET_MISMATCH, "Question inputs changed")
@@ -62,7 +67,7 @@ internal class AnswerWorkflow(
                 is SddResult.Failure -> return@withLock result
                 is SddResult.Success -> result.value
             }
-            val executionId = proposal.executionId ?: return@withLock failure(FailureCode.APPROVAL_STALE, "Proposal has no execution")
+            val executionId = proposal.executionId ?: baseline.executionId
             if (!baseline.matches(executionId, revision, bundle)) return@withLock failure(FailureCode.APPROVAL_STALE, "Repository or OpenSpec inputs changed")
             val provided = envelope.answers
             if (round.questions.isEmpty() || provided.size != round.questions.size ||
@@ -83,11 +88,11 @@ internal class AnswerWorkflow(
                 return@withLock if (round.answers == ordered) SddResult.Success(round)
                     else failure(FailureCode.ANSWER_SET_MISMATCH, "Question round already has different answers")
             }
-            if (decider.decide(resolved.plan, loaded.state, true) != AuthoringNext.NeedsUserInput(round.id)) {
+            if (decider.decide(resolved.plan, authoringState, true) != AuthoringNext.NeedsUserInput(round.id)) {
                 return@withLock failure(FailureCode.ANSWER_SET_MISMATCH, "Question round is not awaiting answers")
             }
             val updatedRound = round.copy(answers = ordered)
-            val state = loaded.state.copy(questionRounds = loaded.state.questionRounds.map { if (it.id == round.id) updatedRound else it })
+            val state = authoringState.copy(questionRounds = authoringState.questionRounds.map { if (it.id == round.id) updatedRound else it })
             when (val saved = authoringStore.save(root, state)) {
                 is SddResult.Failure -> saved
                 is SddResult.Success -> SddResult.Success(updatedRound)

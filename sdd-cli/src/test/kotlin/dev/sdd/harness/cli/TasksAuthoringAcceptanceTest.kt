@@ -80,11 +80,11 @@ class TasksAuthoringAcceptanceTest {
     }
 
     @Test
-    fun `changed task bytes cannot be approved as the published revision`() {
+    fun `changed task bytes are reconciled before approval`() {
         val fixture = approvedPlanningFixture()
         publishTasks(fixture, fixture.nextJson("add-cache"), "Original tasks\n")
         Files.writeString(fixture.root.resolve("openspec/changes/add-cache/tasks.md"), "Changed outside harness\n")
-        assertEquals(1, fixture.run("approve", "add-cache", "tasks-approved").exitCode)
+        assertEquals(0, fixture.run("approve", "add-cache", "tasks-approved").exitCode)
     }
 
     @Test

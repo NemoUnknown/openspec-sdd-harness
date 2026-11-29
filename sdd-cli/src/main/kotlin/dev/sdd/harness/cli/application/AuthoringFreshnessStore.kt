@@ -25,20 +25,25 @@ internal class AuthoringFreshnessStore {
         else {
             val bytes = PromotionFiles.bytes(root, path, 65_536)
             val record = JSON.decodeFromString<AuthoringFreshnessJson>(bytes.decodeToString(throwOnInvalidSequence = true))
-            require(record.formatVersion == 1 && record.changeId == changeId.value &&
+            require(record.formatVersion in 1..2 && record.changeId == changeId.value &&
                 RuntimeIdentifierPolicy.isValid(record.executionId) && record.repositorySnapshot.matches(HASH) &&
                 record.inputs.map { it.path } == record.inputs.map { it.path }.distinct().sorted() &&
-                record.inputs.all { it.hash.matches(HASH) })
+                record.inputs.all { it.hash.matches(HASH) } &&
+                record.changedPaths == record.changedPaths.distinct().sorted() &&
+                record.outsideHashes.map { it.path } == record.outsideHashes.map { it.path }.distinct().sorted() &&
+                record.outsideHashes.all { it.hash.matches(HASH) })
             SddResult.Success(AuthoringFreshness(ExecutionId(record.executionId), record.commitId, record.repositorySnapshot,
-                record.inputs.map { it.path to it.hash }))
+                record.inputs.map { it.path to it.hash }, record.changedPaths,
+                record.outsideHashes.map { it.path to it.hash }))
         }
     } catch (_: Exception) { failure(FailureCode.RUNTIME_DATA_INVALID, "Authoring freshness record is invalid") }
 
     fun save(root: Path, changeId: ChangeId, record: AuthoringFreshness): SddResult<Unit> = try {
         val path = path(root, changeId)
         PromotionFiles.directories(root, path.parent)
-        val document = AuthoringFreshnessJson(1, changeId.value, record.executionId.value, record.commitId,
-            record.repositorySnapshot, record.inputs.map { AuthoringInputJson(it.first, it.second) })
+        val document = AuthoringFreshnessJson(2, changeId.value, record.executionId.value, record.commitId,
+            record.repositorySnapshot, record.inputs.map { AuthoringInputJson(it.first, it.second) },
+            record.changedPaths, record.outsideHashes.map { AuthoringInputJson(it.first, it.second) })
         val temporary = path.resolveSibling(".${changeId.value}-${UUID.randomUUID()}.tmp")
         try {
             Files.writeString(temporary, JSON.encodeToString(document) + "\n", CREATE_NEW)
@@ -48,9 +53,18 @@ internal class AuthoringFreshnessStore {
         SddResult.Success(Unit)
     } catch (_: Exception) { failure(FailureCode.IO_FAILURE, "Could not save authoring freshness record") }
 
-    fun capture(executionId: ExecutionId, revision: RepositoryRevision, bundle: ChangeBundle): AuthoringFreshness =
+    fun capture(root: Path, executionId: ExecutionId, revision: RepositoryRevision, bundle: ChangeBundle): AuthoringFreshness =
         AuthoringFreshness(executionId, revision.commitId, revision.snapshotHash,
-            bundle.artifacts.map { it.path.joinToString("/") to it.hash.value }.sortedBy { it.first })
+            bundle.artifacts.map { it.path.joinToString("/") to it.hash.value }.sortedBy { it.first },
+            revision.changedPaths, outsideHashes(root, bundle.id, revision.changedPaths))
+
+    private fun outsideHashes(root: Path, changeId: ChangeId, paths: List<String>): List<Pair<String, String>> = paths
+        .filterNot { it.startsWith("openspec/changes/${changeId.value}/") }
+        .map { path ->
+            val file = PromotionFiles.checked(root, root.resolve(path))
+            path to if (Files.exists(file, NOFOLLOW_LINKS)) authoringHash(PromotionFiles.bytes(root, file))
+                else authoringHash("DELETED".encodeToByteArray())
+        }.sortedBy { it.first }
 
     private fun path(root: Path, changeId: ChangeId): Path {
         require(RuntimeIdentifierPolicy.isValid(changeId.value))
@@ -69,10 +83,23 @@ internal data class AuthoringFreshness(
     val commitId: String,
     val repositorySnapshot: String,
     val inputs: List<Pair<String, String>>,
+    val changedPaths: List<String> = emptyList(),
+    val outsideHashes: List<Pair<String, String>> = emptyList(),
 ) {
     fun matches(executionId: ExecutionId, revision: RepositoryRevision, bundle: ChangeBundle): Boolean =
         this.executionId == executionId && commitId == revision.commitId && repositorySnapshot == revision.snapshotHash &&
             inputs == bundle.artifacts.map { it.path.joinToString("/") to it.hash.value }.sortedBy { it.first }
+
+    fun onlyChangeInputsDiffer(root: Path, changeId: ChangeId, revision: RepositoryRevision, bundle: ChangeBundle): Boolean =
+        commitId == revision.commitId && inputs != bundle.artifacts.map { it.path.joinToString("/") to it.hash.value }.sortedBy { it.first } &&
+            changedPaths.filterNot { it.startsWith("openspec/changes/${changeId.value}/") } ==
+                revision.changedPaths.filterNot { it.startsWith("openspec/changes/${changeId.value}/") } &&
+            outsideHashes == revision.changedPaths.filterNot { it.startsWith("openspec/changes/${changeId.value}/") }
+                .map { path ->
+                    val file = PromotionFiles.checked(root, root.resolve(path))
+                    path to if (Files.exists(file, NOFOLLOW_LINKS)) authoringHash(PromotionFiles.bytes(root, file))
+                        else authoringHash("DELETED".encodeToByteArray())
+                }.sortedBy { it.first }
 }
 
 @Serializable private data class AuthoringFreshnessJson(
@@ -82,5 +109,7 @@ internal data class AuthoringFreshness(
     val commitId: String,
     val repositorySnapshot: String,
     val inputs: List<AuthoringInputJson>,
+    val changedPaths: List<String> = emptyList(),
+    val outsideHashes: List<AuthoringInputJson> = emptyList(),
 )
 @Serializable private data class AuthoringInputJson(val path: String, val hash: String)

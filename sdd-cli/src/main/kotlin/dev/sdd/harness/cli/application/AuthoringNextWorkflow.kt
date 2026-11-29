@@ -20,7 +20,7 @@ import java.time.Clock
 
 /** Called with the per-change lock held after project exploration is satisfied. */
 internal class AuthoringNextWorkflow(
-    openSpec: OpenSpecCli,
+    private val openSpec: OpenSpecCli,
     private val authoringStore: FileAuthoringStore,
     private val runtimeStore: FileRuntimeStore,
     private val exporter: GenericExecutionExporter,
@@ -33,13 +33,15 @@ internal class AuthoringNextWorkflow(
     private val invalidator = AuthoringInvalidator()
     private val updater = WorkflowStateUpdater()
     private val freshness = AuthoringFreshnessStore()
+    private val drift = AuthoringDriftReconciler(openSpec, authoringStore)
 
     fun started(root: Path, changeId: ChangeId): SddResult<Boolean> = when (val loaded = authoringStore.load(root, changeId)) {
         is SddResult.Failure -> loaded
         is SddResult.Success -> SddResult.Success(loaded.value != null)
     }
 
-    fun publishedFresh(root: Path, changeId: ChangeId, revision: RepositoryRevision, bundle: ChangeBundle): SddResult<Boolean?> {
+    fun publishedFresh(root: Path, changeId: ChangeId, revision: RepositoryRevision, bundle: ChangeBundle,
+                       projectContextCurrent: Boolean): SddResult<Boolean?> {
         val state = when (val result = authoringStore.load(root, changeId)) {
             is SddResult.Failure -> return result
             is SddResult.Success -> result.value?.state ?: return SddResult.Success(null)
@@ -50,12 +52,51 @@ internal class AuthoringNextWorkflow(
         }
         val current = state.revisions.lastOrNull { it.artifactId == plan.mapping.proposal && it.disposition == RecordDisposition.CURRENT }
             ?: return SddResult.Success(null)
-        val executionId = current.executionId ?: return SddResult.Success(false)
         val baseline = when (val result = freshness.load(root, changeId)) {
             is SddResult.Failure -> return result
-            is SddResult.Success -> result.value ?: return SddResult.Success(false)
+            is SddResult.Success -> result.value ?: run {
+                if (!projectContextCurrent) return SddResult.Success(false)
+                val reconciled = when (val drifted = drift.reconcile(root, plan, state)) {
+                    is SddResult.Failure -> return drifted
+                    is SddResult.Success -> drifted.value
+                }
+                val proposal = reconciled.revisions.lastOrNull {
+                    it.artifactId == plan.mapping.proposal && it.disposition == RecordDisposition.CURRENT
+                } ?: return SddResult.Success(null)
+                val originalExecution = proposal.executionId ?: reconciled.revisions.lastOrNull {
+                    it.artifactId == plan.mapping.proposal && it.executionId != null
+                }?.executionId ?: return SddResult.Success(false)
+                when (val saved = freshness.save(root, changeId, freshness.capture(root, originalExecution, revision, bundle))) {
+                    is SddResult.Failure -> return saved
+                    is SddResult.Success -> Unit
+                }
+                return SddResult.Success(true)
+            }
         }
-        return SddResult.Success(baseline.matches(executionId, revision, bundle))
+        val executionId = current.executionId ?: baseline.executionId
+        if (baseline.matches(executionId, revision, bundle)) return SddResult.Success(true)
+        val eligible = try { baseline.onlyChangeInputsDiffer(root, changeId, revision, bundle) }
+            catch (_: Exception) { false }
+        if (!eligible) return SddResult.Success(false)
+        when (val inspected = drift.inspect(root, plan, state)) {
+            is SddResult.Failure -> return inspected
+            is SddResult.Success -> when (val found = inspected.value) {
+                DriftInspection.Clean -> return SddResult.Success(false)
+                is DriftInspection.Invalid -> return SddResult.Failure(found.failure)
+                is DriftInspection.ValidExternalRevisions -> if (!drift.coversInputChanges(baseline, bundle, state, found.revisions))
+                    return SddResult.Success(false)
+            }
+        }
+        val reconciled = when (val result = drift.reconcile(root, plan, state)) {
+            is SddResult.Failure -> return result
+            is SddResult.Success -> result.value
+        }
+        if (reconciled == state) return SddResult.Success(false)
+        when (val saved = freshness.save(root, changeId, freshness.capture(root, executionId, revision, bundle))) {
+            is SddResult.Failure -> return saved
+            is SddResult.Success -> Unit
+        }
+        return SddResult.Success(true)
     }
 
     fun invalidateSourceDrift(root: Path, changeId: ChangeId): SddResult<Unit> {

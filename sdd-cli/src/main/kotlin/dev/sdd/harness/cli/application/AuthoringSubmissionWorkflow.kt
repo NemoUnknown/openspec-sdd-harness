@@ -5,6 +5,7 @@ import dev.sdd.harness.agent.generic.*
 import dev.sdd.harness.cli.runtime.FileAuthoringStore
 import dev.sdd.harness.cli.runtime.FileRuntimeStore
 import dev.sdd.harness.cli.runtime.FilePromotionStore
+import dev.sdd.harness.cli.runtime.PromotionPhase
 import dev.sdd.harness.cli.runtime.PromotionFiles
 import dev.sdd.harness.core.authoring.*
 import dev.sdd.harness.core.artifact.Artifact
@@ -37,6 +38,7 @@ internal class AuthoringSubmissionWorkflow(
     private val context = AuthoringContext(openSpec)
     private val invalidator = AuthoringInvalidator()
     private val freshness = AuthoringFreshnessStore()
+    private val drift = AuthoringDriftReconciler(openSpec, authoringStore)
 
     fun submit(root: Path, record: GenericExecutionRecord, resultFile: Path): SddResult<SubmissionOutcome> {
         val contract = record.authoring ?: return failure(FailureCode.RUNTIME_DATA_INVALID, "Missing authoring contract")
@@ -48,11 +50,20 @@ internal class AuthoringSubmissionWorkflow(
             is SddResult.Failure -> return result
             is SddResult.Success -> result.value
         }
+        val pendingPromotion = when (val receipt = FilePromotionStore().load(root, record.executionId)) {
+            is SddResult.Failure -> return receipt
+            is SddResult.Success -> receipt.value?.phase in setOf(PromotionPhase.PREPARED, PromotionPhase.FILES_APPLIED)
+        }
+        val state = if (pendingPromotion) loaded.state else when (val result =
+            drift.reconcileCurrent(root, resolved.plan, loaded.state, changeSource, revisionSource)) {
+            is SddResult.Failure -> return result
+            is SddResult.Success -> result.value
+        }
         if (contract.kind == dev.sdd.harness.agent.AuthoringExecutionKind.QUESTION_REVIEW) {
-            return submitQuestionReview(root, record, resultFile, contract, loaded.state, resolved)
+            return submitQuestionReview(root, record, resultFile, contract, state, resolved)
         }
         if (contract.kind == AuthoringExecutionKind.CHECKPOINT_REVISION && contract.artifactIds.size > 1) {
-            return submitPlanningRevision(root, record, resultFile, contract, loaded.state, resolved)
+            return submitPlanningRevision(root, record, resultFile, contract, state, resolved)
         }
         val artifactId = contract.artifactIds.singleOrNull()
             ?: return failure(FailureCode.RUNTIME_CONFLICT, "Authoring execution must name one artifact")
@@ -66,8 +77,8 @@ internal class AuthoringSubmissionWorkflow(
             record.outputSchemaId != AuthoringRoles.output.schemaId || record.outputSchemaHash != authoringHash(AuthoringRoles.SCHEMA.encodeToByteArray())) {
             return failure(FailureCode.RUNTIME_CONFLICT, "Authoring execution contract is stale")
         }
-        val nextRevision = (loaded.state.revisions.filter { it.artifactId == artifactId }.maxOfOrNull { it.revision } ?: 0) + 1
-        val alreadyRecorded = loaded.state.revisions.firstOrNull { it.artifactId == artifactId && it.executionId == record.executionId }
+        val nextRevision = (state.revisions.filter { it.artifactId == artifactId }.maxOfOrNull { it.revision } ?: 0) + 1
+        val alreadyRecorded = state.revisions.firstOrNull { it.artifactId == artifactId && it.executionId == record.executionId }
         if (contract.revision != nextRevision && alreadyRecorded == null) return failure(FailureCode.RUNTIME_CONFLICT, "Authoring revision is stale")
         if (!isProposal && alreadyRecorded == null && resolved.status.artifacts.singleOrNull { it.id == artifactId }?.state != OpenSpecArtifactState.READY &&
             !(isTasks && nextRevision > 1 && resolved.status.artifacts.singleOrNull { it.id == artifactId }?.state == OpenSpecArtifactState.COMPLETE)) {
@@ -84,7 +95,7 @@ internal class AuthoringSubmissionWorkflow(
         val expectedFingerprint = ExecutionFingerprint(FeatureWorkflow.id, record.workflowVersion, record.roleId,
             record.roleVersion, record.outputSchemaId, record.outputSchemaHash, record.revision.commitId,
             record.revision.snapshotHash,
-            record.contextInputs.filterNot { it.path == loaded.state.intake.path }.sortedBy { it.path })
+            record.contextInputs.filterNot { it.path == state.intake.path }.sortedBy { it.path })
         if (workflow.activeExecutionId != record.executionId || workflow.attempts.none {
                 it.executionId == record.executionId && it.disposition == AttemptDisposition.ACTIVE && it.fingerprint == expectedFingerprint
             }) {
@@ -98,14 +109,14 @@ internal class AuthoringSubmissionWorkflow(
             is SddResult.Failure -> return result
             is SddResult.Success -> result.value
         }
-        val expectedInputs = (listOf(loaded.state.intake.path to loaded.state.intake.hash) +
+        val expectedInputs = (listOf(state.intake.path to state.intake.hash) +
             currentBundle.artifacts.map { it.path.joinToString("/") to it.hash }).sortedBy { it.first }
         if (promotionReceipt == null && (currentRevision.commitId != record.revision.commitId || currentRevision.snapshotHash != record.revision.snapshotHash ||
             expectedInputs != record.contextInputs.map { it.path to it.hash }.sortedBy { it.first })) {
             return failure(FailureCode.RUNTIME_CONFLICT, "Repository or OpenSpec inputs changed")
         }
         val validator = AuthoringResultValidator(record.executionId, contract, record.directory,
-            loaded.state.revisions.lastOrNull { it.artifactId == artifactId && it.disposition == RecordDisposition.CURRENT }
+            state.revisions.lastOrNull { it.artifactId == artifactId && it.disposition == RecordDisposition.CURRENT }
                 ?.files?.map { it.path.substringAfter("openspec/changes/${record.changeId.value}/") }?.toSet().orEmpty())
         val receipt = when (val result = submissions.submit(root, record.executionId, resultFile, validator)) {
             is SddResult.Failure -> return result
@@ -116,7 +127,7 @@ internal class AuthoringSubmissionWorkflow(
             is SddResult.Success -> result.value
         }
         if (parsed.status == RoleResultStatus.NEEDS_USER_INPUT) {
-            return recordFollowUp(root, record, contract, loaded.state, resolved.plan.mapping.proposal, parsed, receipt)
+            return recordFollowUp(root, record, contract, state, resolved.plan.mapping.proposal, parsed, receipt)
         }
         if (parsed.status != RoleResultStatus.COMPLETED) return failure(FailureCode.ROLE_OUTPUT_INVALID, "Artifact authoring must complete before publication")
         if (alreadyRecorded != null) {
@@ -126,14 +137,14 @@ internal class AuthoringSubmissionWorkflow(
                 is SddResult.Failure -> return loaded
                 is SddResult.Success -> loaded.value
             }
-            val proposalExecution = if (isProposal) record.executionId else loaded.state.revisions.lastOrNull {
+            val proposalExecution = if (isProposal) record.executionId else state.revisions.lastOrNull {
                 it.artifactId == resolved.plan.mapping.proposal && it.disposition == RecordDisposition.CURRENT
-            }?.executionId
+            }?.executionId ?: baseline?.executionId
             if (baseline?.executionId != proposalExecution) return failure(FailureCode.RUNTIME_CONFLICT, "Published proposal freshness record is missing")
             when (val marked = promotion.markStateRecorded(root, record.executionId)) { is SddResult.Failure -> return marked; else -> Unit }
             return SddResult.Success(AuthoringSubmissionOutcome(record.executionId, receipt.resultHash, alreadyRecorded.files, artifactId))
         }
-        val previous = loaded.state.revisions.lastOrNull { it.artifactId == artifactId && it.disposition == RecordDisposition.CURRENT }?.files.orEmpty()
+        val previous = state.revisions.lastOrNull { it.artifactId == artifactId && it.disposition == RecordDisposition.CURRENT }?.files.orEmpty()
         if (previous.isNotEmpty() && parsed.operations.all { op ->
                 op.type == CandidateOperationType.WRITE && previous.any { prior ->
                     prior.path == "openspec/changes/${record.changeId.value}/${op.target.joinToString("/")}" &&
@@ -154,15 +165,17 @@ internal class AuthoringSubmissionWorkflow(
             is SddResult.Failure -> return result
             is SddResult.Success -> result.value
         }
-        val proposalExecution = if (isProposal) record.executionId else loaded.state.revisions.lastOrNull {
-            it.artifactId == resolved.plan.mapping.proposal && it.disposition == RecordDisposition.CURRENT
-        }?.executionId ?: return failure(FailureCode.RUNTIME_CONFLICT, "Proposal execution is missing")
+        val proposalExecution = if (isProposal) record.executionId else when (val found =
+            proposalExecution(root, record.changeId, state, resolved.plan.mapping.proposal)) {
+            is SddResult.Failure -> return found
+            is SddResult.Success -> found.value
+        }
         when (val saved = freshness.save(root, record.changeId,
-            freshness.capture(proposalExecution, afterPromotionRevision, afterPromotionBundle))) {
+            freshness.capture(root, proposalExecution, afterPromotionRevision, afterPromotionBundle))) {
             is SddResult.Failure -> return saved
             else -> Unit
         }
-        val updated = invalidator.revise(resolved.plan, loaded.state,
+        val updated = invalidator.revise(resolved.plan, state,
             ArtifactRevision(artifactId, contract.revision, promoted.bindings, RevisionProducer.AGENT, record.executionId))
         when (val saved = authoringStore.save(root, updated)) { is SddResult.Failure -> return saved; else -> Unit }
         when (val marked = promotion.markStateRecorded(root, record.executionId)) { is SddResult.Failure -> return marked; else -> Unit }
@@ -356,11 +369,12 @@ internal class AuthoringSubmissionWorkflow(
             is SddResult.Failure -> return result
             is SddResult.Success -> result.value
         }
-        val proposalExecution = state.revisions.lastOrNull {
-            it.artifactId == resolved.plan.mapping.proposal && it.disposition == RecordDisposition.CURRENT
-        }?.executionId ?: return failure(FailureCode.RUNTIME_CONFLICT, "Proposal execution is missing")
+        val proposalExecution = when (val found = proposalExecution(root, record.changeId, state, resolved.plan.mapping.proposal)) {
+            is SddResult.Failure -> return found
+            is SddResult.Success -> found.value
+        }
         when (val saved = freshness.save(root, record.changeId,
-            freshness.capture(proposalExecution, afterRevision, afterBundle))) {
+            freshness.capture(root, proposalExecution, afterRevision, afterBundle))) {
             is SddResult.Failure -> return saved
             else -> Unit
         }
@@ -407,6 +421,17 @@ internal class AuthoringSubmissionWorkflow(
             EvidenceBinding(FeatureWorkflow.id, record.workflowVersion, record.outputSchemaId, record.outputSchemaHash,
                 record.revision.commitId, record.revision.snapshotHash, record.contextInputs), receipt.acceptedAt)
         return runtimeStore.saveEvidence(root, evidence)
+    }
+
+    private fun proposalExecution(root: Path, changeId: ChangeId, state: AuthoringState,
+                                  proposalId: AuthoringArtifactId): SddResult<ExecutionId> {
+        state.revisions.lastOrNull { it.artifactId == proposalId && it.disposition == RecordDisposition.CURRENT }
+            ?.executionId?.let { return SddResult.Success(it) }
+        return when (val loaded = freshness.load(root, changeId)) {
+            is SddResult.Failure -> loaded
+            is SddResult.Success -> loaded.value?.executionId?.let { SddResult.Success(it) }
+                ?: failure(FailureCode.RUNTIME_CONFLICT, "Proposal execution is missing")
+        }
     }
 
     private fun failure(code: FailureCode, message: String): SddResult.Failure = SddResult.Failure(SddFailure(code, message))
