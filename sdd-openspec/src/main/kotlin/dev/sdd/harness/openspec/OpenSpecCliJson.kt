@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
 
 internal object OpenSpecCliJson {
     private val json = Json {
@@ -145,6 +146,88 @@ internal object OpenSpecCliJson {
         return OpenSpecValidation(valid, issues)
     }
 
+    fun applyInstructions(document: String, root: Path, expectedChange: ChangeId): OpenSpecApplyInstructions {
+        val record = parse(document).obj()
+        requireValid(record.requiredString("changeName") == expectedChange.value)
+        val schema = record.requiredIdentifier("schemaName")
+        val relativeRoot = Path.of("openspec", "changes", expectedChange.value)
+        val lexicalRoot = root.toAbsolutePath().normalize().resolve(relativeRoot)
+        val physicalRoot = root.toRealPath().resolve(relativeRoot)
+        if (Files.exists(physicalRoot)) requireValid(physicalRoot.toRealPath() == physicalRoot)
+        val changeDir = path(record.requiredString("changeDir"))
+        requireValid(changeDir.none { it.toString() == "." || it.toString() == ".." })
+        requireValid(changeDir.normalize() in setOf(relativeRoot, lexicalRoot, physicalRoot))
+
+        val contexts = linkedMapOf<AuthoringArtifactId, List<Path>>()
+        record.requiredObject("contextFiles").forEach { (name, files) ->
+            requireValid(RuntimeIdentifierPolicy.isValid(name))
+            val paths = files.array().map { entry ->
+                val value = entry.string()
+                requireValid('\\' !in value && !WINDOWS_DRIVE.containsMatchIn(value))
+                val returned = path(value)
+                requireValid(returned.none { it.toString() == "." || it.toString() == ".." })
+                val relative = if (returned.isAbsolute) {
+                    val base = listOf(lexicalRoot, physicalRoot).firstOrNull(returned::startsWith) ?: invalid()
+                    base.relativize(returned)
+                } else returned
+                val safe = safeRelativePath(relative.toString(), allowGlob = false)
+                val candidate = physicalRoot.resolve(safe)
+                requireValid(Files.isRegularFile(candidate) && candidate.toRealPath().startsWith(physicalRoot.toRealPath()))
+                safe
+            }
+            requireValid(paths.distinct().size == paths.size)
+            contexts[AuthoringArtifactId(name)] = paths
+        }
+
+        val progressRecord = record.requiredObject("progress")
+        val total = progressRecord.requiredNonnegativeInt("total")
+        val complete = progressRecord.requiredNonnegativeInt("complete")
+        val remaining = progressRecord.requiredNonnegativeInt("remaining")
+        val tasks = record.requiredArray("tasks").map { element ->
+            val task = element.obj()
+            val id = task.requiredIdentifier("id")
+            val description = task.requiredString("description")
+            requireValid(description.isNotBlank())
+            OpenSpecApplyTask(id, description, task.requiredBoolean("done"))
+        }
+        requireValid(tasks.map(OpenSpecApplyTask::id).distinct().size == tasks.size)
+        requireValid(total == tasks.size && complete == tasks.count(OpenSpecApplyTask::done) &&
+            remaining == total - complete)
+        val configured = record.requiredBoolean("taskTrackingConfigured")
+        val missingArtifacts = (record["missingArtifacts"]?.array() ?: JsonArray(emptyList()))
+            .map { AuthoringArtifactId(it.identifier()) }
+        val missingPrerequisites = (record["missingPrerequisites"]?.array() ?: JsonArray(emptyList()))
+            .map { AuthoringArtifactId(it.identifier()) }
+        requireValid(missingArtifacts.distinct().size == missingArtifacts.size &&
+            missingPrerequisites.distinct().size == missingPrerequisites.size)
+        val state = when (record.requiredString("state")) {
+            "blocked" -> OpenSpecApplyState.BLOCKED
+            "ready" -> OpenSpecApplyState.READY
+            "all_done" -> OpenSpecApplyState.ALL_DONE
+            else -> invalid()
+        }
+        when (state) {
+            OpenSpecApplyState.BLOCKED -> requireValid(missingArtifacts.isNotEmpty() ||
+                missingPrerequisites.isNotEmpty() || !configured)
+            OpenSpecApplyState.READY -> requireValid(configured && remaining > 0 &&
+                missingArtifacts.isEmpty() && missingPrerequisites.isEmpty())
+            OpenSpecApplyState.ALL_DONE -> requireValid(configured && total > 0 && remaining == 0 &&
+                missingArtifacts.isEmpty() && missingPrerequisites.isEmpty())
+        }
+        return OpenSpecApplyInstructions(
+            changeId = expectedChange,
+            schemaName = schema,
+            state = state,
+            progress = OpenSpecApplyProgress(total, complete, remaining),
+            tasks = tasks,
+            contextFiles = contexts,
+            missingArtifacts = missingArtifacts,
+            missingPrerequisites = missingPrerequisites,
+            taskTrackingConfigured = configured,
+            instruction = record.requiredString("instruction"),
+        )
+    }
+
     private fun parse(document: String): JsonElement {
         DuplicateKeyScanner(document).scan()
         return json.parseToJsonElement(document)
@@ -197,6 +280,8 @@ internal object OpenSpecCliJson {
 
     private fun JsonElement.obj(): JsonObject = this as? JsonObject ?: invalid()
     private fun JsonElement.array(): JsonArray = this as? JsonArray ?: invalid()
+    private fun JsonElement.string(): String =
+        (this as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content ?: invalid()
     private fun JsonElement.identifier(): String {
         val value = (this as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content ?: invalid()
         requireValid(RuntimeIdentifierPolicy.isValid(value))
@@ -217,6 +302,12 @@ internal object OpenSpecCliJson {
 
     private fun JsonObject.requiredArray(name: String): JsonArray = get(name)?.array() ?: invalid()
     private fun JsonObject.requiredObject(name: String): JsonObject = get(name)?.obj() ?: invalid()
+    private fun JsonObject.requiredNonnegativeInt(name: String): Int {
+        val primitive = (this[name] as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString) ?: invalid()
+        val value = primitive.intOrNull ?: invalid()
+        requireValid(value >= 0)
+        return value
+    }
     private fun JsonObject.requiredBoolean(name: String): Boolean {
         val primitive = (this[name] as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString) ?: invalid()
         return primitive.booleanOrNull ?: invalid()

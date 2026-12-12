@@ -22,6 +22,8 @@ sdd status <change-id>
 
 For installation and Claude Code/Qwen Code project skills, see [Install and Connect Local CLI Agents](docs/guides/install-and-connect-cli-agents.md) ([Русская версия](docs/guides/install-and-connect-cli-agents.ru.md)). For the complete supported feature flow, see [Feature authoring](docs/guides/feature-lifecycle.md) ([Русская версия](docs/guides/feature-lifecycle.ru.md)). The tested OpenSpec CLI baseline is 1.13.2.
 
+For project development with Kimi Code CLI as implementer and Codex as independent reviewer, see [Kimi development handoff](docs/development/kimi-development-handoff.md). Kimi is not currently a built-in `sdd init` provider.
+
 ## Project memory
 
 - [Roadmap развития (контракт 1.13.2 проверен, дальнейшие этапы — проект)](docs/roadmap.md)

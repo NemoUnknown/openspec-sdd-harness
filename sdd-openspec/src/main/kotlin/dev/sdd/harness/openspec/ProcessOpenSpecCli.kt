@@ -124,6 +124,14 @@ public class ProcessOpenSpecCli internal constructor(
         return SddResult.Success(validation)
     }
 
+    override fun applyInstructions(root: Path, changeId: ChangeId): SddResult<OpenSpecApplyInstructions> {
+        invalidIdentifier(changeId.value)?.let { return it }
+        return withDocument(
+            root,
+            listOf("instructions", "apply", "--change", changeId.value, "--json"),
+        ) { document -> OpenSpecCliJson.applyInstructions(document, root, changeId) }
+    }
+
     private fun <T> withDocument(
         root: Path,
         arguments: List<String>,

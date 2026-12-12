@@ -23,6 +23,92 @@ class ProcessOpenSpecCliTest {
     private val schemasJson = """[{"name":"spec-driven","description":"fixture","artifacts":["proposal","specs"]}]"""
     private val instructionsJson = """{"changeName":"add-cache","schemaName":"spec-driven","artifactId":"proposal","changeDir":"openspec/changes/add-cache","outputPath":"specs/**/*.md","instruction":"Write a proposal","template":"# Why","dependencies":[{"id":"specs","path":"specs/auth/spec.md","done":true}]}"""
 
+    private fun applyJson(state: String = "ready", done: Boolean = false): String =
+        """{"changeName":"add-cache","changeDir":"$root/openspec/changes/add-cache","schemaName":"spec-driven","contextFiles":{"proposal":["$root/openspec/changes/add-cache/proposal.md"]},"progress":{"total":2,"complete":${if (done) 2 else 0},"remaining":${if (done) 0 else 2}},"tasks":[{"id":"1","description":"1.1 Add test","done":$done},{"id":"2","description":"1.2 Implement","done":$done}],"taskTrackingConfigured":true,"state":"$state","missingArtifacts":[],"missingPrerequisites":[],"instruction":"Work through pending tasks"}"""
+
+    @Test fun `apply instructions return ordered normalized tasks with contained context`() {
+        val changeRoot = root.resolve("openspec/changes/add-cache").createDirectories()
+        Files.writeString(changeRoot.resolve("proposal.md"), "# Proposal\n")
+        val runner = RecordingRunner.completed(0, applyJson())
+
+        val result = success(ProcessOpenSpecCli(runner).applyInstructions(root, change))
+
+        assertEquals(listOf("instructions", "apply", "--change", "add-cache", "--json"), runner.arguments.single())
+        assertEquals(change, result.changeId)
+        assertEquals("spec-driven", result.schemaName)
+        assertEquals(OpenSpecApplyState.READY, result.state)
+        assertEquals(OpenSpecApplyProgress(2, 0, 2), result.progress)
+        assertEquals(listOf("1", "2"), result.tasks.map { it.id })
+        assertEquals(listOf("1.1 Add test", "1.2 Implement"), result.tasks.map { it.description })
+        assertEquals(listOf(Path.of("proposal.md")), result.contextFiles.getValue(proposal))
+        assertTrue(result.taskTrackingConfigured)
+    }
+
+    @Test fun `apply instructions distinguish blocked and all done`() {
+        val blocked = """{"changeName":"add-cache","changeDir":"$root/openspec/changes/add-cache","schemaName":"spec-driven","contextFiles":{},"progress":{"total":0,"complete":0,"remaining":0},"tasks":[],"taskTrackingConfigured":true,"state":"blocked","missingArtifacts":["tasks"],"missingPrerequisites":["proposal","specs","design","tasks"],"instruction":"Missing tasks"}"""
+        val blockedResult = success(ProcessOpenSpecCli(RecordingRunner.completed(0, blocked)).applyInstructions(root, change))
+        assertEquals(OpenSpecApplyState.BLOCKED, blockedResult.state)
+        assertEquals(listOf(AuthoringArtifactId("tasks")), blockedResult.missingArtifacts)
+        assertEquals(listOf("proposal", "specs", "design", "tasks"), blockedResult.missingPrerequisites.map { it.value })
+
+        val changeRoot = root.resolve("openspec/changes/add-cache").createDirectories()
+        Files.writeString(changeRoot.resolve("proposal.md"), "# Proposal\n")
+        val finished = success(ProcessOpenSpecCli(RecordingRunner.completed(0, applyJson("all_done", true))).applyInstructions(root, change))
+        assertEquals(OpenSpecApplyState.ALL_DONE, finished.state)
+        assertEquals(OpenSpecApplyProgress(2, 2, 0), finished.progress)
+        assertTrue(finished.tasks.all { it.done })
+        val withoutMissingFields = applyJson().replace(",\"missingArtifacts\":[],\"missingPrerequisites\":[]", "")
+        assertEquals(OpenSpecApplyState.READY,
+            success(ProcessOpenSpecCli(RecordingRunner.completed(0, withoutMissingFields)).applyInstructions(root, change)).state)
+    }
+
+    @Test fun `apply instructions reject malformed task progress state and paths`() {
+        val changeRoot = root.resolve("openspec/changes/add-cache").createDirectories()
+        Files.writeString(changeRoot.resolve("proposal.md"), "# Proposal\n")
+        val valid = applyJson()
+        val invalid = listOf(
+            valid.replace("\"changeName\":\"add-cache\"", "\"changeName\":\"other\""),
+            valid.replace("\"schemaName\":\"spec-driven\"", "\"schemaName\":\"../bad\""),
+            valid.replace("\"id\":\"2\"", "\"id\":\"1\""),
+            valid.replace("\"complete\":0", "\"complete\":1"),
+            valid.replace("\"remaining\":2", "\"remaining\":1"),
+            valid.replace("\"done\":false", "\"done\":\"false\""),
+            valid.replace("\"state\":\"ready\"", "\"state\":\"all_done\""),
+            valid.replace("\"description\":\"1.1 Add test\"", "\"description\":\"\""),
+            valid.replace("\"taskTrackingConfigured\":true", "\"taskTrackingConfigured\":\"true\""),
+            valid.replace("proposal.md", "../proposal.md"),
+            valid.replace("\"state\":\"ready\"", "\"state\":\"unknown\""),
+            valid.replace("\"changeName\":", "\"changeName\":\"add-cache\",\"changeName\":"),
+            valid.dropLast(1),
+        )
+        invalid.forEach { assertCode(FailureCode.OPENSPEC_OUTPUT_INVALID,
+            ProcessOpenSpecCli(RecordingRunner.completed(0, it)).applyInstructions(root, change)) }
+        val outside = createTempDirectory("openspec-apply-outside")
+        Files.delete(changeRoot.resolve("proposal.md"))
+        Files.createSymbolicLink(changeRoot.resolve("proposal.md"), Files.writeString(outside.resolve("secret.md"), "outside"))
+        assertCode(FailureCode.OPENSPEC_OUTPUT_INVALID,
+            ProcessOpenSpecCli(RecordingRunner.completed(0, valid)).applyInstructions(root, change))
+    }
+
+    @Test fun `apply instructions reject invalid input and failed commands without leaking output`() {
+        val runner = RecordingRunner(emptyList())
+        assertCode(FailureCode.INVALID_IDENTIFIER, ProcessOpenSpecCli(runner).applyInstructions(root, ChangeId("../bad")))
+        assertTrue(runner.arguments.isEmpty())
+        val failure = ProcessOpenSpecCli(RecordingRunner.completed(1, "secret data")).applyInstructions(root, change) as SddResult.Failure
+        assertEquals(FailureCode.OPENSPEC_COMMAND_FAILED, failure.failure.code)
+        assertFalse(failure.failure.message.contains("secret data"))
+    }
+
+    @Test fun `apply instructions reject a change root symlink outside the repository`() {
+        val outside = createTempDirectory("openspec-apply-external-change")
+        Files.writeString(outside.resolve("proposal.md"), "# Outside\n")
+        root.resolve("openspec/changes").createDirectories()
+        Files.createSymbolicLink(root.resolve("openspec/changes/add-cache"), outside)
+
+        assertCode(FailureCode.OPENSPEC_OUTPUT_INVALID,
+            ProcessOpenSpecCli(RecordingRunner.completed(0, applyJson())).applyInstructions(root, change))
+    }
+
     // Break: changing vectors, cwd normalization, graph decoding or enum mapping.
     @Test fun `status decodes one bounded JSON document without a shell`() {
         val runner = RecordingRunner.completed(0, statusJson)

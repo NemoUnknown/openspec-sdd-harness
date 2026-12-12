@@ -13,6 +13,9 @@ The opt-in suite uses `@fission-ai/openspec@1.13.2` from a temporary npm prefix 
 | `status --change <id> --json` | `changeName`, `schemaName`, `artifacts` with `requires` and status | `OpenSpecChangeStatus` |
 | `instructions <artifact> --change <id> --json` | Absolute `changeDir`, relative `outputPath`, dependency paths that may be globs | Contained `OpenSpecInstructions`; a safe glob remains a pattern in `dependencyFiles` |
 | `validate <id> --type change --strict --json` | `items[0]` with `id`, `type`, `valid`, and issues using `level`; invalid change exits 1 | `OpenSpecValidation`, including structured invalid findings |
+| `instructions apply --change <id> --json` | `state`, ordered `tasks`, `progress`, and context paths; missing arrays are absent for ready state | `OpenSpecApplyInstructions` with strict state/progress checks and contained paths |
+
+The apply-instructions compatibility case passed against real OpenSpec 1.13.2 for blocked, ready, and all-done states. This is read-only adapter evidence; harness delivery execution and archive are still unimplemented.
 
 The adapter test observed RED for the old flat create response, absolute instructions change directory, a glob dependency, and both validation response shapes before narrow changes made the four real-CLI cases GREEN. The exact Gradle XML reports and scratch logs are local, ignored test evidence; no absolute fixture paths are needed in this document.
 

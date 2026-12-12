@@ -89,6 +89,40 @@ class OpenSpecCliCompatibilityTest {
         assertTrue(validation.issues.isEmpty())
     }
 
+    // Break: applying a fake task-list shape that differs from OpenSpec 1.13.2.
+    @Test
+    fun `real apply instructions distinguish blocked ready and all done tasks`() {
+        prepareProject()
+        val cli = ProcessOpenSpecCli()
+        val change = ChangeId("apply-change")
+        assertSuccess(cli.createChange(root, change, "spec-driven"))
+        val blocked = assertSuccess(cli.applyInstructions(root, change))
+        assertEquals(OpenSpecApplyState.BLOCKED, blocked.state)
+        assertEquals(listOf(AuthoringArtifactId("tasks")), blocked.missingArtifacts)
+
+        val directory = root.resolve("openspec/changes/apply-change")
+        Files.writeString(directory.resolve("proposal.md"), "# Proposal\n\n## Why\nNeed export.\n")
+        Files.writeString(directory.resolve("design.md"), "# Design\n\n## Decisions\nUse CSV.\n")
+        val spec = directory.resolve("specs/data-export/spec.md")
+        Files.createDirectories(spec.parent)
+        Files.writeString(spec, "## ADDED Requirements\n\n### Requirement: Export data\nThe system SHALL export CSV.\n\n#### Scenario: Export\n- **WHEN** requested\n- **THEN** CSV is provided\n")
+        val tasks = directory.resolve("tasks.md")
+        Files.writeString(tasks, "# Tasks\n\n- [ ] 1.1 Add export test\n- [ ] 1.2 Implement export\n")
+
+        val ready = assertSuccess(cli.applyInstructions(root, change))
+        assertEquals(OpenSpecApplyState.READY, ready.state)
+        assertEquals(OpenSpecApplyProgress(2, 0, 2), ready.progress)
+        assertEquals(listOf("1", "2"), ready.tasks.map { it.id })
+        assertEquals(listOf("1.1 Add export test", "1.2 Implement export"), ready.tasks.map { it.description })
+        assertTrue(ready.contextFiles.values.flatten().all { !it.isAbsolute })
+
+        Files.writeString(tasks, Files.readString(tasks).replace("- [ ]", "- [x]"))
+        val finished = assertSuccess(cli.applyInstructions(root, change))
+        assertEquals(OpenSpecApplyState.ALL_DONE, finished.state)
+        assertEquals(OpenSpecApplyProgress(2, 2, 0), finished.progress)
+        assertTrue(finished.tasks.all { it.done })
+    }
+
     private fun prepareProject() {
         val version = ProcessBuilder("openspec", "--version").start()
         assertEquals(0, version.waitFor())

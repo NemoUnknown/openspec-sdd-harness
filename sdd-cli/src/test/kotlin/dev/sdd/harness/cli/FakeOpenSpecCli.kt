@@ -21,6 +21,7 @@ internal class FakeOpenSpecCli : OpenSpecCli {
     var instructionSuffix: String = ""
     var validationValid: Boolean = true
     var customGraph: Map<String, Set<String>>? = null
+    var applyResult: OpenSpecApplyInstructions? = null
 
     override fun capabilities(root: Path): SddResult<OpenSpecCapabilities> =
         if (!available) failure(FailureCode.OPENSPEC_CLI_NOT_FOUND)
@@ -85,6 +86,10 @@ internal class FakeOpenSpecCli : OpenSpecCli {
 
     override fun validate(root: Path, changeId: ChangeId): SddResult<OpenSpecValidation> =
         SddResult.Success(OpenSpecValidation(validationValid, emptyList()))
+
+    override fun applyInstructions(root: Path, changeId: ChangeId): SddResult<OpenSpecApplyInstructions> =
+        applyResult?.takeIf { it.changeId == changeId }?.let { SddResult.Success(it) }
+            ?: failure(FailureCode.OPENSPEC_OUTPUT_INVALID)
 
     private fun failure(code: FailureCode) = SddResult.Failure(SddFailure(code, code.name))
 
