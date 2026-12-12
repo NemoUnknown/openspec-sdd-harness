@@ -8,7 +8,7 @@
 
 - JDK 21
 - Git
-- Node.js 20.19.0 или новее и OpenSpec CLI 1.13.2 для authoring-цикла
+- OpenSpec CLI 1.13.2 для проверенного сценария harness (установка этой версии через npm требует Node.js 20.19.0+). OpenSpec 2.3.0 уже опубликован, но не прошёл real-CLI проверки harness; его установка через npm требует Node.js 22.20.0+. Подробнее — в [заметке о версиях](../development/openspec-version-and-project-findings.md).
 - Claude Code и/или Qwen Code, установленные и авторизованные официальным способом
 
 Для установки и входа используйте только документацию поставщика. Не сохраняйте credentials в репозитории или сгенерированных integration-файлах.

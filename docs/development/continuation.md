@@ -4,7 +4,7 @@
 
 - JDK 21
 - Git
-- Node.js 20.19.0+ and OpenSpec CLI 1.13.2 for authoring and opt-in real compatibility checks
+- Node.js 20.19.0+ and OpenSpec CLI 1.13.2 for the last verified authoring and opt-in real compatibility checks. OpenSpec 2.x npm installation needs Node.js 22.20.0+; see the [version note](openspec-version-and-project-findings.md) before upgrading.
 - Network access to Maven Central on the first build
 
 Use the checked-in Gradle wrapper. IntelliJ IDEA is optional; no step depends on an IDE or chat history.
@@ -139,3 +139,5 @@ Kimi Code CLI is the requested implementation executor for subsequent delivery t
 Deferred non-blocking coverage: exact positive boundaries at 128 operations, 32 questions, and 4 MiB aggregate candidate bytes. Promotion cleanup failures after durable `COMPLETE` remain non-fatal without a bounded diagnostic. The known process-descendant timing test can fail in this host despite the affected authoring and real-CLI suites passing; see the latest RED/GREEN entry. Do not infer a product regression from that assertion alone.
 
 Recovery of a state-last interrupted publication uses the original `PromotionRequest`, including the previous revision's bindings. Reconstruct that original identity from execution/history rather than substituting newly persisted bindings. Never manually edit runtime receipts to recover.
+
+Before Task 4 or an OpenSpec upgrade, review the [current version and cross-chat findings](openspec-version-and-project-findings.md). The design-only increments discussed in other project chats are not evidence of implemented code.

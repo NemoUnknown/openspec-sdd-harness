@@ -6,7 +6,7 @@ The harness coordinates a change from a reviewed goal through project exploratio
 
 ## Install and connect
 
-Use JDK 21, Git, Node.js 20.19.0 or newer, and OpenSpec CLI **1.13.2**. This version has been checked with the harness; other versions need their own compatibility run. Install at least one supported local agent CLI, Claude Code or Qwen Code, using its official instructions. Their authentication stays with the agent, never in the repository.
+Use JDK 21, Git, Node.js 20.19.0 or newer, and OpenSpec CLI **1.13.2** for this verified example. OpenSpec 2.3.0 is published, but no 2.x release has passed this harness's real-CLI suite. For npm-based OpenSpec 2.x installation, use Node.js 22.20.0 or newer. Check the [version note](../development/openspec-version-and-project-findings.md) before changing the CLI. Install at least one supported local agent CLI, Claude Code or Qwen Code, using its official instructions. Their authentication stays with the agent, never in the repository.
 
 From the harness checkout:
 

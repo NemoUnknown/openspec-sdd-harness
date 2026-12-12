@@ -8,7 +8,7 @@ This guide connects the SDD harness to Claude Code and/or Qwen Code in one Git r
 
 - JDK 21
 - Git
-- Node.js 20.19.0 or newer and OpenSpec CLI 1.13.2 for feature authoring
+- OpenSpec CLI 1.13.2 for the verified harness workflow (the npm installation of this baseline needs Node.js 20.19.0+). OpenSpec 2.3.0 is published but has not passed this harness's real-CLI checks; its npm installation needs Node.js 22.20.0+. See the [version note](../development/openspec-version-and-project-findings.md).
 - Claude Code and/or Qwen Code, installed and authenticated through their official process
 
 Use only the vendor documentation for installation and sign-in. Do not place credentials in the repository or generated integration files.

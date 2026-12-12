@@ -22,13 +22,14 @@ sdd delivery start <change-id>
 sdd delivery status <change-id>
 ```
 
-For installation and Claude Code/Qwen Code project skills, see [Install and Connect Local CLI Agents](docs/guides/install-and-connect-cli-agents.md) ([Русская версия](docs/guides/install-and-connect-cli-agents.ru.md)). For the complete supported feature flow, see [Feature authoring](docs/guides/feature-lifecycle.md) ([Русская версия](docs/guides/feature-lifecycle.ru.md)). The tested OpenSpec CLI baseline is 1.13.2.
+For installation and Claude Code/Qwen Code project skills, see [Install and Connect Local CLI Agents](docs/guides/install-and-connect-cli-agents.md) ([Русская версия](docs/guides/install-and-connect-cli-agents.ru.md)). For the complete supported feature flow, see [Feature authoring](docs/guides/feature-lifecycle.md) ([Русская версия](docs/guides/feature-lifecycle.ru.md)). As of 2026-12-12, OpenSpec 2.3.0 is published; the harness's last verified real-CLI baseline remains 1.13.2. See the [version and project findings](docs/development/openspec-version-and-project-findings.md) before upgrading.
 
 For project development with Kimi Code CLI as implementer and Codex as independent reviewer, see [Kimi development handoff](docs/development/kimi-development-handoff.md). Kimi is not currently a built-in `sdd init` provider.
 
 ## Project memory
 
 - [Roadmap развития (контракт 1.13.2 проверен, дальнейшие этапы — проект)](docs/roadmap.md)
+- [OpenSpec version and project findings](docs/development/openspec-version-and-project-findings.md)
 - [Architecture](docs/superpowers/specs/2026-08-28-agent-agnostic-openspec-sdd-harness-design.md)
 - [ADR](docs/architecture/adr/0001-hybrid-agent-agnostic-harness.md)
 - [Artifact/evidence/gate state design](docs/superpowers/specs/2026-08-28-artifact-evidence-gate-state-design.md)
