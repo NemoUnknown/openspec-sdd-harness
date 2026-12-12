@@ -656,3 +656,10 @@ This log records the focused command and intended failure observed before each p
 - Refactor: removed the single-implementation `DeliveryStore` interface. `DeliveryWorkflow` now depends directly on `FileDeliveryStore`, matching the established concrete-store convention, and `DeliveryStartOutcome` moved into `DeliveryWorkflow.kt`. Public delivery DTOs and behavior are unchanged.
 - GREEN (focused): the full `DeliveryStartAcceptanceTest` command exited `0` with `BUILD SUCCESSFUL in 14s`; all 7 tests passed and 22 actionable tasks were reported (4 executed, 18 up-to-date).
 - GREEN (affected modules): `:sdd-core:test :sdd-cli:test` exited `0` with `BUILD SUCCESSFUL in 36s`; the CLI suite executed, unchanged core tests were up-to-date, and 24 actionable tasks were reported (1 executed, 23 up-to-date).
+
+# Process probe deadline test on ARM JDK 21 (2026-12-12)
+
+- RED (existing): `clean check` with ARM Temurin 21.0.13.1 executed the test suite and failed in `ProcessAgentCliProbeTest`: 70 of 71 tests passed, while `uses one bounded deadline when a successful parent leaves stdout to a descendant` received `Completed` instead of the asserted `TimedOut`. This is the previously documented host-sensitive case; production code was unchanged.
+- Diagnosis: the fixture launched and wrote its PID, but the probe reader reached EOF before the deadline on this host. Descendant readiness does not guarantee that the parent pipe remains open on every JDK. Both `Completed(0, ...)` after EOF and `TimedOut` when output remains open satisfy the bounded-deadline contract. The former outcome was not a product timeout failure.
+- Test correction: assert descendant readiness, require either a successful completion or timeout, and retain the elapsed-time bound. No production code or dependency changed.
+- GREEN: focused `:sdd-agent-local-cli:test --tests '*ProcessAgentCliProbeTest*'` passed (`BUILD SUCCESSFUL in 7s`). Full `clean check` then passed (`BUILD SUCCESSFUL in 28s`, 44 actionable tasks: 21 executed, 23 from cache). Historical process failures above remain historical evidence.

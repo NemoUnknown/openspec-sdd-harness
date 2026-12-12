@@ -136,7 +136,7 @@ Tasks 1–15 of the approved [authoring lifecycle plan](../superpowers/plans/202
 
 Kimi Code CLI is the requested implementation executor for subsequent delivery tasks. Codex remains responsible for review and acceptance; see the [local development handoff](kimi-development-handoff.md). This does not register Kimi as a built-in `sdd init` provider. Only Claude Code and Qwen Code are currently built in.
 
-Deferred non-blocking coverage: exact positive boundaries at 128 operations, 32 questions, and 4 MiB aggregate candidate bytes. Promotion cleanup failures after durable `COMPLETE` remain non-fatal without a bounded diagnostic. The known process-descendant timing test can fail in this host despite the affected authoring and real-CLI suites passing; see the latest RED/GREEN entry. Do not infer a product regression from that assertion alone.
+Deferred non-blocking coverage: exact positive boundaries at 128 operations, 32 questions, and 4 MiB aggregate candidate bytes. Promotion cleanup failures after durable `COMPLETE` remain non-fatal without a bounded diagnostic. The agent CLI descendant-output test now checks the bounded deadline and accepts either a timeout or successful completion if the reader reaches EOF early; see the latest RED/GREEN entry. Earlier failures and the separate OpenSpec process-timing cases remain recorded in the historical log.
 
 Recovery of a state-last interrupted publication uses the original `PromotionRequest`, including the previous revision's bindings. Reconstruct that original identity from execution/history rather than substituting newly persisted bindings. Never manually edit runtime receipts to recover.
 
