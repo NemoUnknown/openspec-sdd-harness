@@ -20,16 +20,20 @@ kimi login
 - Kimi leaves code and tests as a reviewable diff. It does not push, publish, merge, or declare its own work accepted. It does not read or print secrets, add credentials, or change unrelated files.
 - Codex independently inspects the diff and documentation against the code, reruns the narrow meaningful tests, reviews edge cases and scope, and either accepts the slice or returns concrete corrections. Codex alone decides when to commit or request another Kimi iteration. Before any explicitly requested push, Codex scans the exact outgoing content for secrets and tokens.
 
-## Next handoff: delivery Task 2
+## Completed handoff: delivery Task 2
 
-The next task is **Approved delivery input and task selection**. Task 1 has already added `OpenSpecCli.applyInstructions` and read-only apply DTOs; preserve this contract. Implement only Task 2 of the plan. Reuse the current authoring approval subjects and stores. The result must remain a pure core decision linked to the three approval subjects, ordered normalized tasks, schema-graph hash, and repository snapshot. A checkbox alone is not evidence of implementation. Add tests for stale subjects, changed task identity/order, missing task tracking, and skip behavior. Leave delivery start, persistence, CLI commands, and agent execution to later tasks.
+Task 2 implemented the pure approved-input projection and delivery decision. Codex reviewed the diff, returned two corrections (semantic mapping drift and an invalid READY fixture), and independently reran the focused tests without cache before acceptance. The approved task baseline is supplied to the projection; durable capture and retry remain Task 3.
+
+## Next handoff: delivery Task 3
+
+Implement **Durable delivery start and read-only status** from the [plan](../superpowers/plans/2026-11-29-delivery-lifecycle.md). Reuse Task 2 contracts and current authoring storage. Establish an explicit entry point and versioned receipt bound to approvals, the approved task baseline, schema, and repository snapshot. Test identical retry, stale inputs, changed tasks/schema, missing runtime recovery, and read-only status before production behavior. Do not start source implementation, review automation, or archive.
 
 Before implementation, report the exact existing types/files that will be reused. Produce DTOs/interfaces, then a focused failing test with actual failure output, then the minimal implementation and passing focused test. Record evidence in `docs/development/red-green-log.md`. Finish with a short report: changed files, test commands/results, risks and unverified cases. Do not commit or push.
 
 Example invocation from the isolated worktree after sign-in:
 
 ```bash
-kimi -p 'Implement only Task 2 in docs/superpowers/plans/2026-11-29-delivery-lifecycle.md. Read docs/development/kimi-development-handoff.md and the linked design first. Follow contract-first RED/GREEN. Leave the diff uncommitted and do not push. Report changed files and actual test results.'
+kimi -p 'Implement only Task 3 in docs/superpowers/plans/2026-11-29-delivery-lifecycle.md. Read docs/development/kimi-development-handoff.md and the linked design first. Follow contract-first RED/GREEN. Leave the diff uncommitted and do not push. Report changed files and actual test results.'
 ```
 
 `kimi -p` runs unattended with file and shell operations automatically approved by the CLI. Use it only in the intended isolated worktree after checking the task text and access scope. This is documented in the [official CLI command reference](https://moonshotai.github.io/kimi-code/en/reference/kimi-command).

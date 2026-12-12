@@ -70,7 +70,7 @@ CLM можно оценивать как локальную capability толь�
 
 Историческое решение: real-CLI проверка OpenSpec 1.13.2 была вынесена из Task 15 перед Task 7 как самостоятельный compatibility slice. Адаптер и `sdd start` проверены до расширения authoring; теперь выполнена и сквозная проверка authoring-цикла. Остальные пункты выше остаются открытыми.
 
-Для ранней проверки выполнен [отдельный план real-CLI контракта 1.13.2](superpowers/plans/2026-09-28-openspec-1-13-2-real-cli-contract.md). После завершения authoring подготовлены [design delivery lifecycle](superpowers/specs/2026-11-29-delivery-lifecycle-design.md) и [план](superpowers/plans/2026-11-29-delivery-lifecycle.md). Task 1 добавляет только чтение инструкций apply из OpenSpec 1.13.2; следующий шаг — Task 2, связывающий вход delivery с утверждёнными артефактами и порядком задач. Остальные открытые решения roadmap остаются открытыми.
+Для ранней проверки выполнен [отдельный план real-CLI контракта 1.13.2](superpowers/plans/2026-09-28-openspec-1-13-2-real-cli-contract.md). После завершения authoring подготовлены [design delivery lifecycle](superpowers/specs/2026-11-29-delivery-lifecycle-design.md) и [план](superpowers/plans/2026-11-29-delivery-lifecycle.md). Tasks 1–2 выполнены: чтение инструкций apply из OpenSpec 1.13.2 и чистое решение о следующей задаче на основе текущих approval, схемы и снимка репозитория. Следующий шаг — Task 3, надёжный запуск delivery и read-only status. Остальные открытые решения roadmap остаются открытыми.
 
 ## Источники
 

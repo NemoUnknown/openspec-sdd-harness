@@ -11,7 +11,7 @@ Files: `sdd-openspec/src/main/kotlin/dev/sdd/harness/openspec/{OpenSpecCli,OpenS
 3. Implement by reusing the bounded process runner, duplicate-key scanner, strict primitives, and path containment helpers. Do not persist raw output or probe a new change.
 4. Run `:sdd-openspec:test :sdd-openspec:openspecCompatibilityTest :sdd-cli:compileTestKotlin`, record GREEN and any real-version limit.
 
-## Task 2: Approved delivery input and task selection
+## Task 2: Approved delivery input and task selection (implemented and reviewed)
 
 Kimi Code CLI may implement this task in the local worktree using the [development handoff](../../development/kimi-development-handoff.md). Codex owns independent review, verification, and acceptance. Kimi is not a harness runtime dependency or built-in provider.
 
@@ -20,6 +20,8 @@ Files: `sdd-core` delivery contracts/decider and tests; `sdd-cli` projection tes
 Define one `DeliveryInput` linked to all three current `ApprovalDecision` subjects, ordered normalized tasks, schema graph hash, and repository snapshot. The pure decision returns blocked/first pending/all-done-needs-final-gates, never implementation success from a checkbox. Tests first prove stale subjects, changed task identity/order, missing task tracking, and skip behavior. Compose from existing authoring stores and apply DTOs; do not duplicate approval persistence.
 
 ## Task 3: Durable delivery start and read-only status
+
+Next implementation handoff for Kimi: keep the Task 2 input/decision contract pure, and capture the approved task baseline durably only after the freshness and retry tests for this task are RED.
 
 Add an explicit delivery-start command and versioned state/receipt linked to approved bindings. Test identical retry, stale source, changed tasks/schema, missing runtime recovery, and no mutation from status. `next` keeps returning authoring `READY_FOR_DELIVERY` until this separate entry point is invoked. Keep old authoring JSON unchanged.
 
