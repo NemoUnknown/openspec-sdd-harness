@@ -19,13 +19,15 @@ Files: `sdd-core` delivery contracts/decider and tests; `sdd-cli` projection tes
 
 Define one `DeliveryInput` linked to all three current `ApprovalDecision` subjects, ordered normalized tasks, schema graph hash, and repository snapshot. The pure decision returns blocked/first pending/all-done-needs-final-gates, never implementation success from a checkbox. Tests first prove stale subjects, changed task identity/order, missing task tracking, and skip behavior. Compose from existing authoring stores and apply DTOs; do not duplicate approval persistence.
 
-## Task 3: Durable delivery start and read-only status
+## Task 3: Durable delivery start and read-only status (implemented and reviewed)
 
-Next implementation handoff for Kimi: keep the Task 2 input/decision contract pure, and capture the approved task baseline durably only after the freshness and retry tests for this task are RED.
+The approved task baseline is now captured in a receipt after the freshness and retry tests were RED. Codex reviewed the result and removed a single-use store interface through a Kimi correction round.
 
 Add an explicit delivery-start command and versioned state/receipt linked to approved bindings. Test identical retry, stale source, changed tasks/schema, missing runtime recovery, and no mutation from status. `next` keeps returning authoring `READY_FOR_DELIVERY` until this separate entry point is invoked. Keep old authoring JSON unchanged.
 
 ## Task 4: Contract/test-author and RED evidence
+
+Next implementation handoff for Kimi. Keep source implementation, task checkbox mutation, review, and archive outside this slice.
 
 Export a neutral per-task test-author package through the generic adapter. Test requested test paths/scopes and result validation before accepting a role output. Run only named commands from `ProjectProfile`; add bounded output/time limits and record command ID, exit/output digests, and source snapshot. Focused RED must distinguish genuine test failure from launch/timeout/environment errors; unresolved ambiguity pauses for user decision.
 

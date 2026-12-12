@@ -1,6 +1,7 @@
 package dev.sdd.harness.core.delivery
 
 import dev.sdd.harness.core.authoring.ApprovalDecision
+import dev.sdd.harness.core.authoring.ContentBinding
 import dev.sdd.harness.core.authoring.DecisionValue
 import dev.sdd.harness.core.authoring.PLANNING_APPROVED
 import dev.sdd.harness.core.authoring.PROPOSAL_APPROVED
@@ -35,6 +36,31 @@ public sealed interface DeliveryDecision {
     public data class Blocked(val reasons: List<String>) : DeliveryDecision
     public data class ExecuteTask(val task: DeliveryTask) : DeliveryDecision
     public data object FinalGatesRequired : DeliveryDecision
+}
+
+public data class DeliveryStartReceipt(
+    val changeId: ChangeId,
+    val approvals: List<ApprovalDecision>,
+    val approvedTaskBindings: List<ContentBinding>,
+    val approvedTasks: List<DeliveryTask>,
+    val schemaGraphHash: ArtifactHash,
+    val repository: RepositoryRevision,
+    val formatVersion: Int = 1,
+)
+
+public data class DeliveryState(
+    val changeId: ChangeId,
+    val receiptHash: ArtifactHash,
+    val formatVersion: Int = 1,
+)
+
+public sealed interface DeliveryStatus {
+    public data object NotStarted : DeliveryStatus
+    public data class Started(
+        val state: DeliveryState,
+        val receipt: DeliveryStartReceipt,
+        val decision: DeliveryDecision,
+    ) : DeliveryStatus
 }
 
 public class DeliveryDecider {

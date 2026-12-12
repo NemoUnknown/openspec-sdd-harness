@@ -101,6 +101,8 @@ sdd reject add-cache tasks-approved --feedback-file feedback.md
 
 After tasks approval, `next` and `status` report `READY_FOR_DELIVERY` with the three approved checkpoint bindings. Task checkboxes remain unchecked. The harness does not run implementation, tests for the feature, source review, OpenSpec apply, or archive.
 
+A separate early delivery slice can be started explicitly with `sdd delivery start <change-id>` and inspected with read-only `sdd delivery status <change-id>`. These commands bind the current approvals and ordered tasks to a versioned local receipt; they do not execute a task or change the authoring skill's stopping point. See the [delivery plan](../superpowers/plans/2026-11-29-delivery-lifecycle.md) for the remaining gates.
+
 ## Edits, drift, and interrupted runs
 
 Use `sdd --format json status add-cache` for read-only inspection. A valid manual edit to a declared OpenSpec target can be reconciled by `next` or the decision command as an external revision. Invalid, missing, or unexpected files remain conflicts. A source edit outside the change, or a changed schema graph/configuration, invalidates the current execution or approval; follow the fresh `next` outcome after resolving the change. Never edit `.sdd/runtime/` by hand.

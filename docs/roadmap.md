@@ -1,6 +1,6 @@
 # SDD Harness: roadmap развития
 
-- Статус: authoring lifecycle до `READY_FOR_DELIVERY` реализован; delivery lifecycle остаётся проектом
+- Статус: authoring lifecycle до `READY_FOR_DELIVERY` реализован; delivery Tasks 1–3 реализованы, остальные этапы остаются проектом
 - Обновлено: 2026-11-29
 - Область: фактическая граница authoring и проект следующих этапов
 
@@ -29,7 +29,7 @@ Harness остаётся локальным, agent-agnostic Kotlin/JVM-орке�
 | 2. Завершение authoring lifecycle | Tasks 7–8 выполнены; Tasks 9–14 доведены RED → GREEN; Task 15 адаптирован к подтверждённому CLI-контракту, выпущены руководства EN/RU и состояние `READY_FOR_DELIVERY` | Этап 1; три явных approval; без source implementation/apply/archive |
 | 3. Версионная совместимость | Стабильный нормализованный OpenSpec port, capability probes, поддержка выбранной линии 1.9.x и контрактная матрица версий | Отдельная spec/plan; не ломать 1.13.x путь |
 | 4. Долгоживущая работа | `goal → roadmap → slice → result` и явная связь slice с обычным OpenSpec change; результат slice пересматривает roadmap | `/work` остаётся опциональным и экспериментальным |
-| 5. Delivery lifecycle | Отдельная spec/plan для implementation → tests → review → verify → archive и повторной коррекции | Не смешивать с текущим authoring plan |
+| 5. Delivery lifecycle | Spec/plan подготовлены; Tasks 1–3: чтение apply, выбор задачи, отдельные start/status; далее contract/test-author → implementation → review → verify → archive | Не смешивать с текущим authoring plan |
 | 6. Decision traces и опциональный CLM | Измеренная польза узких typed decisions внутри контура; обычный workflow без CLM остаётся полноценным | Только после стабильных gates и наблюдаемости |
 
 Этапы — предполагаемые slices, а не обещание реализовать всё в фиксированном порядке. После каждого результата пересматривать следующий slice и этот roadmap. Не заводить заранее отдельный модуль, сервис наблюдения за релизами или класс на каждую версию OpenSpec.
@@ -70,7 +70,7 @@ CLM можно оценивать как локальную capability толь�
 
 Историческое решение: real-CLI проверка OpenSpec 1.13.2 была вынесена из Task 15 перед Task 7 как самостоятельный compatibility slice. Адаптер и `sdd start` проверены до расширения authoring; теперь выполнена и сквозная проверка authoring-цикла. Остальные пункты выше остаются открытыми.
 
-Для ранней проверки выполнен [отдельный план real-CLI контракта 1.13.2](superpowers/plans/2026-09-28-openspec-1-13-2-real-cli-contract.md). После завершения authoring подготовлены [design delivery lifecycle](superpowers/specs/2026-11-29-delivery-lifecycle-design.md) и [план](superpowers/plans/2026-11-29-delivery-lifecycle.md). Tasks 1–2 выполнены: чтение инструкций apply из OpenSpec 1.13.2 и чистое решение о следующей задаче на основе текущих approval, схемы и снимка репозитория. Следующий шаг — Task 3, надёжный запуск delivery и read-only status. Остальные открытые решения roadmap остаются открытыми.
+Для ранней проверки выполнен [отдельный план real-CLI контракта 1.13.2](superpowers/plans/2026-09-28-openspec-1-13-2-real-cli-contract.md). После завершения authoring подготовлены [design delivery lifecycle](superpowers/specs/2026-11-29-delivery-lifecycle-design.md) и [план](superpowers/plans/2026-11-29-delivery-lifecycle.md). Tasks 1–3 выполнены: чтение инструкций apply из OpenSpec 1.13.2, чистый выбор задачи, надёжный запуск delivery и read-only status. Следующий шаг — Task 4, контракт и RED evidence для тестов feature. Остальные открытые решения roadmap остаются открытыми.
 
 ## Источники
 

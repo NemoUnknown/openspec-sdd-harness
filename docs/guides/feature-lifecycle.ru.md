@@ -101,6 +101,8 @@ sdd reject add-cache tasks-approved --feedback-file feedback.md
 
 После согласования tasks команды `next` и `status` сообщают `READY_FOR_DELIVERY` и bindings всех трёх checkpoints. Чекбоксы задач остаются пустыми. Harness не запускает реализацию, тесты feature, review исходников, OpenSpec apply или archive.
 
+Отдельный начальный шаг delivery можно явно запустить командой `sdd delivery start <change-id>` и проверить без записи через `sdd delivery status <change-id>`. Команды связывают текущие решения и упорядоченные задачи с версионированной локальной записью; они не исполняют задачу и не меняют точку остановки authoring skill. Остальные gates описаны в [плане delivery](../superpowers/plans/2026-11-29-delivery-lifecycle.md).
+
 ## Ручные правки, drift и прерывания
 
 Для чтения состояния используйте `sdd --format json status add-cache`. Допустимую ручную правку объявленного OpenSpec target команда `next` или команда решения может зарегистрировать как внешнюю ревизию. Некорректные, отсутствующие и неожиданные файлы остаются конфликтами. Изменение исходников вне change либо графа schema/конфигурации делает текущее исполнение или approval устаревшим; после разрешения конфликта следуйте новому результату `next`. Не редактируйте `.sdd/runtime/` вручную.

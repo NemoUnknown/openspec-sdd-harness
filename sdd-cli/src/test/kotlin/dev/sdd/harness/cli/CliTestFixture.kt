@@ -15,7 +15,9 @@ import dev.sdd.harness.cli.application.DecisionWorkflow
 import dev.sdd.harness.cli.application.AnswerWorkflow
 import dev.sdd.harness.cli.application.AuthoringPlanResolver
 import dev.sdd.harness.cli.application.StartWorkflow
+import dev.sdd.harness.cli.application.DeliveryWorkflow
 import dev.sdd.harness.cli.runtime.ChangeLock
+import dev.sdd.harness.cli.runtime.FileDeliveryStore
 import dev.sdd.harness.cli.runtime.FileRuntimeStore
 import dev.sdd.harness.cli.runtime.FileAuthoringStore
 import dev.sdd.harness.cli.runtime.StartReceiptStore
@@ -102,6 +104,7 @@ internal class CliTestFixture private constructor(
         ApproveCommand(DecisionWorkflow(openSpec, authoringStore, store, changeLock, clock, revisionSource, changeSource)),
         RejectCommand(DecisionWorkflow(openSpec, authoringStore, store, changeLock, clock, revisionSource, changeSource)),
         AnswerCommand(AnswerWorkflow(openSpec, authoringStore, changeSource, revisionSource, changeLock)),
+        DeliveryCommand(DeliveryWorkflow(openSpec, authoringStore, store, changeSource, revisionSource, FileDeliveryStore(), changeLock)),
     )
 
     init {

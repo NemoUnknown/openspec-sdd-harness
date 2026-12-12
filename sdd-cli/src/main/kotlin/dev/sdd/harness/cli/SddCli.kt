@@ -14,6 +14,7 @@ public class SddCli(
     private val approveCommand: ApproveCommand,
     private val rejectCommand: RejectCommand,
     private val answerCommand: AnswerCommand,
+    private val deliveryCommand: DeliveryCommand,
 ) {
     public fun run(arguments: List<String>, workingDirectory: Path, out: PrintStream, err: PrintStream, stdin: InputStream = System.`in`): Int {
         val (format, commandArguments) = if (arguments.take(2) == listOf("--format", "json")) {
@@ -35,6 +36,7 @@ public class SddCli(
     ): Int =
         when {
             arguments.firstOrNull() == "start" -> startCommand.run(workingDirectory, arguments, format, stdin, out, err)
+            arguments.firstOrNull() == "delivery" -> deliveryCommand.run(workingDirectory, arguments, format, out, err)
             arguments.size == 3 && arguments[0] == "approve" -> approveCommand.run(workingDirectory, arguments[1], arguments[2], format, out, err)
             arguments.size == 5 && arguments[0] == "reject" && arguments[3] == "--feedback-file" ->
                 rejectCommand.run(workingDirectory, arguments[1], arguments[2], Path.of(arguments[4]), format, out, err)
